@@ -1,0 +1,12 @@
+/.development/
+/target/
+/src-tauri/target/
+/src-tauri/gen/schemas/
+node_modules/
+dist/
+.svelte-kit/
+.env
+.env.*
+!.env.example
+*.wowsreplay
+tempArenaInfo.json

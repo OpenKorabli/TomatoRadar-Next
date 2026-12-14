@@ -1,0 +1,11 @@
+{
+  "status": "ok",
+  "data": {
+    "30000003": {
+      "hidden_profile": true,
+      "statistics": {
+        "pvp": { "battles_count": 999, "wins": 999, "damage_dealt": 9999999 }
+      }
+    }
+  }
+}

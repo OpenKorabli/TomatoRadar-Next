@@ -1,0 +1,3 @@
+[workspace]
+members = ["crates/replay", "crates/stats", "src-tauri"]
+resolver = "2"

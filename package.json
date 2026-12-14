@@ -1,0 +1,27 @@
+{
+  "name": "tomato-radar",
+  "private": true,
+  "version": "26.0.0",
+  "type": "module",
+  "description": "番茄雷达 TomatoRadar desktop app",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test src/lib/api.test.mjs src/lib/region.test.mjs src/lib/match.test.mjs src/lib/stats-scheduler.test.mjs src/lib/stats.test.mjs src/lib/ship-names.test.mjs src/lib/profile.test.mjs src/lib/chart.test.mjs src/lib/i18n.test.mjs src/lib/grade.test.mjs src/lib/update.test.mjs",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@mdi/js": "7.4.47",
+    "@tauri-apps/api": "^2.13.0"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@tauri-apps/cli": "^2.13.1",
+    "svelte": "^5.61.0",
+    "svelte-check": "^4.8.0",
+    "typescript": "~5.9.3",
+    "vite": "^8.4.2"
+  }
+}

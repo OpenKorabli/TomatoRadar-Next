@@ -1,0 +1,265 @@
+:root {
+  color-scheme: dark;
+  --titlebar-height: 34px;
+
+  --app-bg: #191c1e;
+  --surface: #202427;
+  --surface-raised: #262b2e;
+  --surface-sunken: #141719;
+  --surface-hover: #2b3135;
+  --surface-active: #333a3e;
+  --border-subtle: #2e3539;
+  --border: #3b4449;
+  --border-strong: #59656b;
+
+  --text: #f2f2f0;
+  --text-secondary: #c9c9c5;
+  --text-muted: #9b9b96;
+  --text-faint: #74746f;
+  --focus-ring: #ffffff;
+
+  --control-bg: #15181a;
+  --control-border: #4a5256;
+  --control-hover: #303639;
+  --selected-bg: #243c4d;
+  --selected-bg-hover: #2f4d62;
+  --selected-border: #8fc7e5;
+  --selected-text: #eef8ff;
+  --metro-accent: #60cdff;
+  --metro-accent-hover: #8bdfff;
+  --metro-accent-pressed: #3fb8ea;
+  --metro-on-accent: #002b3d;
+  --metro-block-bg: #333a3e;
+  --metro-block-hover: #424a4f;
+  --metro-block-text: #f2f2f0;
+
+  --titlebar-hover: rgba(255, 255, 255, 0.1);
+  --titlebar-active: rgba(255, 255, 255, 0.18);
+  --row-stripe: #1d2123;
+  --row-hover: #272d30;
+  --self-bg: #3a2e1b;
+  --self-hover: #49391f;
+  --self-border: #d9a441;
+  --bar-white-backing: rgba(0, 0, 0, 0);
+  --grid-line: rgba(255, 255, 255, 0.1);
+  --baseline: rgba(255, 255, 255, 0.26);
+  --point-ring: #191c1e;
+  --tooltip-bg: #0d0f10;
+  --tooltip-text: #f4f4f2;
+  --tooltip-border: #3b4449;
+
+  --team-ally: #5edabb;
+  --team-enemy: #f25755;
+  --ally-head-bg: #5edabb77;
+  --enemy-head-bg: #f2575577;
+  --ally-head-text: #dcfff6;
+  --enemy-head-text: #ffe1e0;
+  --ally-text: #8feacb;
+  --enemy-text: #ffaaa8;
+
+  --error-bg: #3a1b17;
+  --error-border: #ff8a73;
+  --error-text: #ffc8bc;
+  --warn-text: #f0c674;
+  --success-text: #87d6a0;
+  --danger-text: #ff9b86;
+  --info: #7fc4ea;
+  --status-ok: #9fe0b8;
+  --status-warn: #e8c073;
+  --status-error: #ff9b86;
+
+  --overlay: rgba(0, 0, 0, 0.64);
+  --input-bg: #15181a;
+  --input-border: #4a5256;
+  --scrollbar-track: #15181a;
+  --scrollbar-thumb: #4a5256;
+  --scrollbar-hover: #657076;
+
+  font-family: 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+  background: var(--app-bg);
+  color: var(--text);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  --app-bg: #efeee9;
+  --surface: #f8f7f3;
+  --surface-raised: #ffffff;
+  --surface-sunken: #e7e6e0;
+  --surface-hover: #e4e3dd;
+  --surface-active: #d8d7cf;
+  --border-subtle: #deddd5;
+  --border: #c9c8bf;
+  --border-strong: #8f8e86;
+
+  --text: #1b1b1a;
+  --text-secondary: #44443f;
+  --text-muted: #64645e;
+  --text-faint: #85857e;
+  --focus-ring: #111111;
+
+  --control-bg: #ffffff;
+  --control-border: #a9a8a0;
+  --control-hover: #e8e7e1;
+  --selected-bg: #d7ebf7;
+  --selected-bg-hover: #c4e0f1;
+  --selected-border: #0067a8;
+  --selected-text: #09364d;
+  --metro-accent: #0067a8;
+  --metro-accent-hover: #007fc9;
+  --metro-accent-pressed: #005388;
+  --metro-on-accent: #ffffff;
+  --metro-block-bg: #d8d7cf;
+  --metro-block-hover: #c8c7be;
+  --metro-block-text: #1b1b1a;
+
+  --titlebar-hover: rgba(0, 0, 0, 0.08);
+  --titlebar-active: rgba(0, 0, 0, 0.14);
+  --row-stripe: #f1f0eb;
+  --row-hover: #e6e5de;
+  --self-bg: #f5e8c8;
+  --self-hover: #eddfb9;
+  --self-border: #9a6a12;
+  --bar-white-backing: #8c8c85;
+  --grid-line: rgba(0, 0, 0, 0.14);
+  --baseline: rgba(0, 0, 0, 0.34);
+  --point-ring: #f8f7f3;
+  --tooltip-bg: #ffffff;
+  --tooltip-text: #171716;
+  --tooltip-border: #c9c8bf;
+
+  --ally-head-text: #07372e;
+  --enemy-head-text: #4d0c0b;
+  --ally-text: #0b5d4b;
+  --enemy-text: #9b1c18;
+
+  --error-bg: #fbe4df;
+  --error-border: #b3261e;
+  --error-text: #64140d;
+  --warn-text: #7a4b00;
+  --success-text: #1e5c37;
+  --danger-text: #a4261d;
+  --info: #005a9e;
+  --status-ok: #1e5c37;
+  --status-warn: #7a4b00;
+  --status-error: #a4261d;
+
+  --overlay: rgba(10, 10, 9, 0.46);
+  --input-bg: #ffffff;
+  --input-border: #a9a8a0;
+  --scrollbar-track: #e6e5df;
+  --scrollbar-thumb: #a9a8a0;
+  --scrollbar-hover: #85857e;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  overflow: hidden;
+  background: var(--app-bg);
+  color: var(--text);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3,
+p,
+ul {
+  font-family: inherit;
+}
+
+button,
+input,
+select,
+textarea {
+  border-radius: 0;
+  font-family: inherit;
+}
+
+button {
+  color: inherit;
+  cursor: pointer;
+}
+
+select option {
+  background: var(--control-bg);
+  color: var(--text);
+}
+
+select option:checked,
+select option:hover,
+select option:focus {
+  background: var(--metro-accent);
+  color: var(--metro-on-accent);
+}
+
+/*
+ * Customizable select makes the open option list a Metro surface: the checked
+ * and pointed option use the same solid accent block as every other selection
+ * control. Browsers without base-select keep the native picker and the checked
+ * option rule above as the fallback.
+ */
+@supports (appearance: base-select) {
+  select {
+    appearance: base-select;
+    align-items: center;
+  }
+
+  select::picker(select) {
+    appearance: base-select;
+    border: 1px solid var(--metro-accent);
+    background: var(--control-bg);
+    color: var(--text);
+  }
+
+  select option {
+    padding: 4px 8px;
+  }
+
+  select option:hover,
+  select option:focus,
+  select option:checked {
+    background: var(--metro-accent);
+    color: var(--metro-on-accent);
+  }
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--selected-border);
+  color: var(--text);
+}
+
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--scrollbar-track);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-hover);
+}

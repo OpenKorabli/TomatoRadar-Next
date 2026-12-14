@@ -1,0 +1,4 @@
+{
+  "status": "error",
+  "error": { "message": "请求频率过高", "code": "REQUEST_LIMIT" }
+}

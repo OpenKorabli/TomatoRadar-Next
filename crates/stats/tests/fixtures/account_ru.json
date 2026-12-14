@@ -1,0 +1,14 @@
+{
+  "status": "ok",
+  "data": {
+    "20000002": {
+      "statistics": {
+        "pvp": {
+          "battles_count": 500,
+          "wins": 275,
+          "damage_dealt": 30000000
+        }
+      }
+    }
+  }
+}

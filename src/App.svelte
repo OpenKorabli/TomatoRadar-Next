@@ -1,0 +1,1993 @@
+<script lang="ts">
+  import { onMount, tick } from 'svelte';
+  import {
+    DEFAULT_PREFERENCES,
+    checkUpdate,
+    errorMessage,
+    inspectGameDirectory,
+    installUpdate,
+    loadPreferences,
+    normalizeNetworkPreference,
+    openReplay,
+    pickDirectory,
+    pickReplayFile,
+    playerStats,
+    pollLive,
+    savePreferences,
+    type CatalogInfo,
+    type CatalogNotice,
+    type Client,
+    type Language,
+    type Preferences,
+    type Region,
+    type Roster,
+    type ShipInfo,
+    type Stats,
+    type Theme,
+  } from './lib/api';
+  import type { ChartMode } from './lib/chart';
+  import {
+    clientLabel,
+    formatNumber,
+    mapTitle,
+    regionLabel,
+    truncatePath,
+  } from './lib/format';
+  import {
+    normalizeLanguagePreference,
+    resolveLanguage,
+    t,
+    tPlural,
+  } from './lib/i18n';
+  import { localizeError, type ErrorCategory } from './lib/errors';
+  import { isBotPlayer, lookupKey, sameBattle, splitTeams } from './lib/match';
+  import {
+    effectiveRegionFor,
+    isWgRegion,
+    livePollKey,
+    monitorRegionFor,
+    monitoringClientFor,
+    normalizeWgRegion,
+    statsClientFor,
+  } from './lib/region.js';
+  import { catalogInfo, loadShips, refreshCatalog } from './lib/ships';
+  import {
+    DEFAULT_ACCOUNT_STABLE,
+    DEFAULT_SHIP_STABLE,
+    normalizeAutoCheckPreference,
+    normalizeCatalogUpdatesPreference,
+    normalizeRegionSelectedPreference,
+    normalizeStableBattles,
+  } from './lib/preferences';
+  import {
+    StatsScheduler,
+    type ScheduledTask,
+  } from './lib/stats-scheduler';
+  import type { Lookup, MetricSet, SortKey, SortState } from './lib/stats';
+  import { applicationVersion, setWindowTitle } from './lib/desktop';
+  import {
+    INITIAL_UPDATE_VIEW,
+    canCheckUpdate,
+    canInstallUpdate,
+    normalizeUpdateCheck,
+    type UpdateView,
+  } from './lib/update';
+  import AboutFlyout from './lib/components/AboutFlyout.svelte';
+  import Icon from './lib/components/Icon.svelte';
+  import MatchView from './lib/components/MatchView.svelte';
+  import OptInDialog from './lib/components/OptInDialog.svelte';
+  import RegionDialog from './lib/components/RegionDialog.svelte';
+  import SettingsFlyout from './lib/components/SettingsFlyout.svelte';
+  import TitleBar from './lib/components/TitleBar.svelte';
+
+  let preferences = $state<Preferences>({ ...DEFAULT_PREFERENCES });
+  let ready = $state(false);
+  let roster = $state<Roster | null>(null);
+  let signature = $state<string | null>(null);
+  let lookups = $state<Record<string, Lookup>>({});
+  let catalog = $state<Record<string, ShipInfo>>({});
+  let catalogClient: Client | null = null;
+  let screen = $state<'home' | 'match'>('home');
+  let sort = $state<SortState>({ key: 'default', direction: 'desc' });
+  let metric = $state<MetricSet>('account');
+  let chartMode = $state<ChartMode>('lineDesc');
+  let chartVisible = $state(true);
+  let openBusy = $state(false);
+  let monitorPaused = $state(false);
+  let detectedClient = $state<Client | null>(null);
+  let liveRegion = $state<Region | null>(null);
+  let monitorLiveRegion = $state<Region | null>(null);
+  let matchOrigin = $state<'manual' | 'live' | null>(null);
+  let regionChoice = $state<Region>('asia');
+  let pendingOpen = $state<{
+    roster: Roster;
+    wasPaused: boolean;
+    wasRunning: boolean;
+  } | null>(null);
+  let regionReturnFocus: HTMLElement | null = null;
+  let settingsOpen = $state(false);
+  let aboutOpen = $state(false);
+  let optInOpen = $state(false);
+  let appVersion = $state<string | null>(null);
+  let networkSaving = $state(false);
+  let catalogInfos = $state<Partial<Record<Client, CatalogInfo>>>({});
+  let catalogBusy = $state<Partial<Record<Client, boolean>>>({});
+  let catalogErrors = $state<Partial<Record<Client, string>>>({});
+  let catalogNotices = $state<Partial<Record<Client, CatalogNotice>>>({});
+  let systemLanguages = $state<string[]>([]);
+  let errorState = $state<{ error: unknown; fallback: ErrorCategory } | null>(null);
+  let networkErrorState = $state<{
+    error: unknown;
+    fallback: ErrorCategory;
+  } | null>(null);
+  let updateView = $state<UpdateView>({ ...INITIAL_UPDATE_VIEW });
+
+  let errorTimer: number | undefined;
+  let openEpoch = 0;
+  let monitorEpoch = 0;
+  let pollBusy = false;
+  let catalogRequest: Partial<Record<Client, number>> = {};
+  let updateCheckInFlight = false;
+  let updateInstallInFlight = false;
+  let autoUpdateCheckStarted = false;
+  let settingsReturnFocus: HTMLElement | null = null;
+  let aboutReturnFocus: HTMLElement | null = null;
+
+  const locale = $derived(resolveLanguage(preferences.language, systemLanguages));
+  const errorText = $derived(
+    errorState
+      ? localizeError(locale, errorState.error, errorState.fallback)
+      : '',
+  );
+  const networkError = $derived(
+    networkErrorState
+      ? localizeError(locale, networkErrorState.error, networkErrorState.fallback)
+      : '',
+  );
+
+  const statsScheduler = new StatsScheduler<Stats>({
+    onLoading: (key) => {
+      lookups = { ...lookups, [key]: { state: 'loading' } };
+    },
+    onDone: (key, stats) => {
+      lookups = { ...lookups, [key]: { state: 'done', stats } };
+    },
+    onError: (key, error) => {
+      lookups = {
+        ...lookups,
+        [key]: { state: 'error', message: errorMessage(error) },
+      };
+    },
+  });
+
+  const split = $derived(roster ? splitTeams(roster) : null);
+  const monitorClient = $derived(
+    monitoringClientFor(detectedClient, preferences.client),
+  );
+  const statsClient = $derived(
+    statsClientFor(roster?.client ?? null, monitorClient),
+  );
+  const effectiveRegion = $derived(
+    effectiveRegionFor(statsClient, preferences.region, liveRegion),
+  );
+  const canCloseMatch = $derived(
+    screen === 'match' && roster !== null && matchOrigin === 'manual',
+  );
+  const totalTracked = $derived(
+    roster ? roster.players.filter((player) => !isBotPlayer(player)).length : 0,
+  );
+  const loadingCount = $derived(
+    Object.values(lookups).filter((lookup) => lookup.state === 'loading').length,
+  );
+  const failedCount = $derived(
+    Object.values(lookups).filter((lookup) => lookup.state === 'error').length,
+  );
+  const doneCount = $derived(
+    Object.values(lookups).filter((lookup) => lookup.state === 'done').length,
+  );
+
+  const monitorState = $derived.by(() => {
+    if (!preferences.gameRoot) {
+      return t(locale, 'home.monitorNoDirectory');
+    }
+    if (!preferences.monitorEnabled) {
+      return t(locale, 'home.monitorOff');
+    }
+    if (monitorPaused) {
+      return t(locale, 'home.monitorPaused');
+    }
+    return t(locale, 'home.monitorActive');
+  });
+  const monitorMode = $derived(
+    preferences.gameRoot && preferences.monitorEnabled
+      ? monitorPaused
+        ? 'paused'
+        : 'running'
+      : 'off',
+  );
+  const monitorRegionShown = $derived(
+    monitorRegionFor(monitorClient, {
+      autoRegion: preferences.autoRegion,
+      savedRegion: preferences.region,
+      liveRegion: monitorLiveRegion,
+      regionSelected: preferences.regionSelected,
+    }),
+  );
+  const monitorPathDisplay = $derived(
+    truncatePath(preferences.gameRoot ?? ''),
+  );
+
+  function setError(error: unknown, fallback: ErrorCategory = 'generic') {
+    if (error === null || error === undefined || error === '') {
+      errorState = null;
+      if (errorTimer !== undefined) {
+        window.clearTimeout(errorTimer);
+        errorTimer = undefined;
+      }
+      return;
+    }
+    errorState = { error, fallback };
+    if (errorTimer !== undefined) {
+      window.clearTimeout(errorTimer);
+      errorTimer = undefined;
+    }
+    if (error) {
+      errorTimer = window.setTimeout(() => {
+        errorState = null;
+        errorTimer = undefined;
+      }, 15000);
+    }
+  }
+
+  async function persist() {
+    if (!ready) {
+      return;
+    }
+    try {
+      await savePreferences($state.snapshot(preferences));
+    } catch (error) {
+      setError(error, 'saveSettings');
+    }
+  }
+
+  async function ensureCatalog(client: Client) {
+    if (catalogClient === client && Object.keys(catalog).length > 0) {
+      return;
+    }
+    try {
+      const loaded = await loadShips(client);
+      if (roster?.client === client) {
+        catalog = loaded;
+        catalogClient = client;
+      }
+    } catch (error) {
+      setError(error, 'catalogRead');
+    }
+  }
+
+  function applyRoster(next: Roster, forceNew = false): boolean {
+    const previous = roster;
+    const same = !forceNew && previous !== null && sameBattle(previous, next);
+    roster = next;
+    if (!same) {
+      sort = { key: 'default', direction: 'desc' };
+      lookups = {};
+    }
+    if (catalogClient !== next.client) {
+      catalog = {};
+      catalogClient = null;
+    }
+    void ensureCatalog(next.client);
+    if (same) {
+      refreshStats(next);
+    } else {
+      startStats(next);
+    }
+    return same;
+  }
+
+  function statsTasks(current: Roster): ScheduledTask<Stats>[] {
+    const region = effectiveRegionFor(
+      current.client,
+      preferences.region,
+      liveRegion,
+    );
+    const client = current.client;
+    return current.players
+      .filter((player) => !isBotPlayer(player))
+      .map((player) => ({
+        key: lookupKey(client, region, player),
+        run: () =>
+          playerStats(
+            region,
+            player.name,
+            numericId(player.accountId),
+            numericId(player.shipId),
+          ),
+      }));
+  }
+
+  function numericId(value: string | null): string | null {
+    if (value === null) {
+      return null;
+    }
+    if (!/^\d{1,20}$/.test(value) || /^0+$/.test(value)) {
+      return null;
+    }
+    return value;
+  }
+
+  function startStats(current: Roster) {
+    statsScheduler.reset();
+    lookups = {};
+    statsScheduler.setEnabled(preferences.networkEnabled);
+    if (!preferences.networkEnabled) {
+      return;
+    }
+    statsScheduler.update(statsTasks(current));
+  }
+
+  function refreshStats(current: Roster) {
+    if (!preferences.networkEnabled) {
+      return;
+    }
+    const tasks = statsTasks(current);
+    const relevant = new Set(tasks.map((task) => task.key));
+    if (Object.keys(lookups).some((key) => !relevant.has(key))) {
+      const kept: Record<string, Lookup> = {};
+      for (const [key, lookup] of Object.entries(lookups)) {
+        if (relevant.has(key)) {
+          kept[key] = lookup;
+        }
+      }
+      lookups = kept;
+    }
+    statsScheduler.retain(relevant);
+    statsScheduler.update(tasks);
+  }
+
+  function retryFailed() {
+    if (!roster || !preferences.networkEnabled) {
+      return;
+    }
+    statsScheduler.retry(statsTasks(roster));
+  }
+
+  async function openFile() {
+    if (openBusy || pendingOpen) {
+      return;
+    }
+    openBusy = true;
+    try {
+      const path = await pickReplayFile(locale);
+      if (!path) {
+        return;
+      }
+      openEpoch += 1;
+      const next = await openReplay(path, monitorClient);
+      if (next.client === 'wargaming') {
+        // The file is parsed but no statistics are requested until the user
+        // confirms a region. Monitoring is paused while the dialog is open so
+        // a live poll cannot replace the pending roster or its choices.
+        regionReturnFocus = rememberFocus();
+        pendingOpen = {
+          roster: next,
+          wasPaused: monitorPaused,
+          wasRunning: preferences.monitorEnabled && !monitorPaused,
+        };
+        regionChoice = normalizeWgRegion(preferences.region);
+        if (preferences.monitorEnabled) {
+          monitorPaused = true;
+        }
+        return;
+      }
+      completeManualOpen(next, null);
+    } catch (error) {
+      setError(error, 'readFailed');
+    } finally {
+      openBusy = false;
+    }
+  }
+
+  function completeManualOpen(next: Roster, region: Region | null) {
+    openEpoch += 1;
+    signature = null;
+    liveRegion = null;
+    matchOrigin = 'manual';
+    if (region !== null) {
+      preferences.region = normalizeWgRegion(region);
+      preferences.regionSelected = true;
+    }
+    applyRoster(next, true);
+    screen = 'match';
+    if (preferences.monitorEnabled) {
+      monitorPaused = true;
+    }
+    void persist();
+  }
+
+  function confirmRegion() {
+    const pending = pendingOpen;
+    if (!pending) {
+      return;
+    }
+    pendingOpen = null;
+    const target = regionReturnFocus;
+    regionReturnFocus = null;
+    completeManualOpen(pending.roster, regionChoice);
+    void restoreFocus(target);
+  }
+
+  function cancelRegion() {
+    const pending = pendingOpen;
+    if (!pending) {
+      return;
+    }
+    pendingOpen = null;
+    const target = regionReturnFocus;
+    regionReturnFocus = null;
+    // Return to the exact previous view. A monitor that ran before the open
+    // continues to run; a paused one stays paused.
+    monitorPaused = preferences.monitorEnabled
+      ? pending.wasPaused || !pending.wasRunning
+      : false;
+    void restoreFocus(target);
+  }
+
+  function closeMatch() {
+    if (!roster || matchOrigin !== 'manual') {
+      return;
+    }
+    openEpoch += 1;
+    monitorEpoch += 1;
+    statsScheduler.reset();
+    statsScheduler.setEnabled(false);
+    roster = null;
+    signature = null;
+    lookups = {};
+    sort = { key: 'default', direction: 'desc' };
+    liveRegion = null;
+    matchOrigin = null;
+    screen = 'home';
+    if (preferences.monitorEnabled) {
+      monitorPaused = true;
+    }
+  }
+
+  async function chooseDirectory(enableMonitor: boolean) {
+    try {
+      const path = await pickDirectory(locale);
+      if (!path) {
+        return;
+      }
+      preferences.gameRoot = path;
+      signature = null;
+      monitorEpoch += 1;
+      liveRegion = null;
+      monitorLiveRegion = null;
+      detectedClient = null;
+      const epoch = monitorEpoch;
+      const detected = await detectClient(path);
+      if (epoch === monitorEpoch) {
+        detectedClient = detected;
+      }
+      if (enableMonitor) {
+        preferences.monitorEnabled = true;
+        monitorPaused = false;
+      }
+      await persist();
+    } catch (error) {
+      setError(error, 'pickerDirectory');
+    }
+  }
+
+  /** Inspects a folder for install markers without failing the selection. */
+  async function detectClient(path: string): Promise<Client | null> {
+    try {
+      const inspection = await inspectGameDirectory(path);
+      return inspection.client;
+    } catch {
+      return null;
+    }
+  }
+
+  function clearDirectory() {
+    preferences.gameRoot = null;
+    preferences.monitorEnabled = false;
+    monitorPaused = false;
+    detectedClient = null;
+    liveRegion = null;
+    monitorLiveRegion = null;
+    signature = null;
+    monitorEpoch += 1;
+    void persist();
+  }
+
+  function enableMonitor() {
+    if (!preferences.gameRoot) {
+      void chooseDirectory(true);
+      return;
+    }
+    preferences.monitorEnabled = true;
+    monitorPaused = false;
+    signature = null;
+    monitorEpoch += 1;
+    void persist();
+  }
+
+  function disableMonitor() {
+    preferences.monitorEnabled = false;
+    monitorPaused = false;
+    void persist();
+  }
+
+  function pauseMonitor() {
+    monitorPaused = true;
+  }
+
+  function resumeMonitor() {
+    monitorPaused = false;
+    signature = null;
+    monitorEpoch += 1;
+  }
+
+  function toggleMonitorSetting() {
+    if (preferences.monitorEnabled) {
+      disableMonitor();
+    } else {
+      enableMonitor();
+    }
+  }
+
+  function monitorTileAction() {
+    if (preferences.monitorEnabled) {
+      if (monitorPaused) {
+        resumeMonitor();
+      } else {
+        pauseMonitor();
+      }
+      return;
+    }
+    enableMonitor();
+  }
+
+  function monitorCommand() {
+    if (preferences.monitorEnabled) {
+      if (monitorPaused) {
+        resumeMonitor();
+      } else {
+        pauseMonitor();
+      }
+      return;
+    }
+    enableMonitor();
+  }
+
+  function selectClient(client: Client) {
+    if (preferences.client === client) {
+      return;
+    }
+    preferences.client = client;
+    signature = null;
+    liveRegion = null;
+    monitorLiveRegion = null;
+    monitorEpoch += 1;
+    void persist();
+  }
+
+  function selectTheme(theme: Theme) {
+    if (preferences.theme === theme) {
+      return;
+    }
+    preferences.theme = theme;
+    void persist();
+  }
+
+  function selectLanguage(language: Language) {
+    if (preferences.language === language) {
+      return;
+    }
+    preferences.language = language;
+    void persist();
+  }
+
+  function selectRegion(region: Region) {
+    if (!isWgRegion(region)) {
+      return;
+    }
+    preferences.region = region;
+    preferences.regionSelected = true;
+    void persist();
+    // A detected live region keeps priority until it is cleared or automatic
+    // detection is disabled, so a fallback edit must not requery that battle.
+    if (liveRegion !== null && matchOrigin === 'live') {
+      return;
+    }
+    if (roster && statsClient === 'wargaming') {
+      if (preferences.networkEnabled) {
+        startStats(roster);
+      } else {
+        statsScheduler.setEnabled(false);
+        lookups = {};
+      }
+    }
+  }
+
+  function toggleAutoRegion() {
+    preferences.autoRegion = !preferences.autoRegion;
+    if (!preferences.autoRegion) {
+      liveRegion = null;
+      monitorLiveRegion = null;
+    }
+    signature = null;
+    monitorEpoch += 1;
+    void persist();
+    if (roster && statsClient === 'wargaming') {
+      if (preferences.networkEnabled) {
+        startStats(roster);
+      } else {
+        statsScheduler.setEnabled(false);
+        lookups = {};
+      }
+    }
+  }
+
+  function requestNetwork() {
+    networkErrorState = null;
+    optInOpen = true;
+  }
+
+  function cancelNetwork() {
+    if (networkSaving) {
+      return;
+    }
+    networkErrorState = null;
+    optInOpen = false;
+  }
+
+  async function confirmNetwork() {
+    if (networkSaving) {
+      return;
+    }
+    const candidate: Preferences = {
+      ...$state.snapshot(preferences),
+      region: normalizeWgRegion(preferences.region),
+      networkEnabled: true,
+    };
+    networkSaving = true;
+    networkErrorState = null;
+    try {
+      await savePreferences(candidate);
+      preferences.networkEnabled = true;
+      optInOpen = false;
+      if (roster) {
+        startStats(roster);
+      }
+    } catch (error) {
+      networkErrorState = { error, fallback: 'saveSettings' };
+    } finally {
+      networkSaving = false;
+    }
+  }
+
+  function disableNetwork() {
+    networkErrorState = null;
+    preferences.networkEnabled = false;
+    void persist();
+    statsScheduler.setEnabled(false);
+    lookups = {};
+  }
+
+  function updateFailureCode(error: unknown): string {
+    if (typeof error === 'string') {
+      return error;
+    }
+    return error instanceof Error ? error.message : '';
+  }
+
+  function failUpdateCheck(code: string) {
+    const keepOffer =
+      updateView.phase === 'available' && updateView.version !== null;
+    updateView = {
+      ...updateView,
+      phase: keepOffer ? 'available' : 'idle',
+      version: keepOffer ? updateView.version : null,
+      notes: keepOffer ? updateView.notes : null,
+      checking: false,
+      error: { kind: 'check', code },
+    };
+  }
+
+  async function checkForUpdates() {
+    if (updateCheckInFlight || updateInstallInFlight) {
+      return;
+    }
+    if (!canCheckUpdate(updateView)) {
+      return;
+    }
+    updateCheckInFlight = true;
+    updateView = { ...updateView, checking: true, error: null };
+    try {
+      const result = normalizeUpdateCheck(await checkUpdate());
+      if (result?.status === 'available' && result.version !== null) {
+        updateView = {
+          ...updateView,
+          phase: 'available',
+          version: result.version,
+          notes: result.notes,
+          checking: false,
+          installing: false,
+          error: null,
+        };
+      } else if (result?.status === 'current') {
+        updateView = {
+          ...updateView,
+          phase: 'current',
+          version: result.version,
+          notes: null,
+          checking: false,
+          installing: false,
+          error: null,
+        };
+      } else if (result?.status === 'unconfigured') {
+        updateView = {
+          ...updateView,
+          phase: 'unconfigured',
+          version: null,
+          notes: null,
+          checking: false,
+          installing: false,
+          error: null,
+        };
+      } else {
+        failUpdateCheck('UPDATE_CHECK_FAILED');
+      }
+    } catch (error) {
+      failUpdateCheck(updateFailureCode(error));
+    } finally {
+      updateCheckInFlight = false;
+    }
+  }
+
+  async function installOfferedUpdate() {
+    if (
+      !ready ||
+      updateInstallInFlight ||
+      updateCheckInFlight ||
+      !canInstallUpdate(updateView) ||
+      updateView.version === null
+    ) {
+      return;
+    }
+    const version = updateView.version;
+    updateInstallInFlight = true;
+    updateView = { ...updateView, installing: true, error: null };
+    try {
+      await installUpdate(version);
+      updateView = {
+        ...updateView,
+        phase: 'current',
+        version: null,
+        notes: null,
+        checking: false,
+        installing: false,
+        error: null,
+      };
+    } catch (error) {
+      updateView = {
+        ...updateView,
+        installing: false,
+        error: { kind: 'install', code: updateFailureCode(error) },
+      };
+    } finally {
+      updateInstallInFlight = false;
+    }
+  }
+
+  function toggleAutoCheckUpdates() {
+    preferences.autoCheckUpdates = !preferences.autoCheckUpdates;
+    void persist();
+  }
+
+  function handleSort(key: SortKey) {
+    if (sort.key === key) {
+      sort = {
+        key,
+        direction: sort.direction === 'asc' ? 'desc' : 'asc',
+      };
+      return;
+    }
+    sort = {
+      key,
+      direction: key === 'player' || key === 'ship' ? 'asc' : 'desc',
+    };
+  }
+
+  function rememberFocus(): HTMLElement | null {
+    return document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
+  }
+
+  async function restoreFocus(target: HTMLElement | null) {
+    if (!target) {
+      return;
+    }
+    await tick();
+    if (target.isConnected) {
+      target.focus();
+    }
+  }
+
+  function openSettings() {
+    settingsReturnFocus = rememberFocus();
+    settingsOpen = true;
+  }
+
+  async function closeSettings() {
+    settingsOpen = false;
+    const target = settingsReturnFocus;
+    settingsReturnFocus = null;
+    await restoreFocus(target);
+  }
+
+  function openAbout() {
+    aboutReturnFocus = rememberFocus();
+    aboutOpen = true;
+  }
+
+  async function closeAbout() {
+    aboutOpen = false;
+    const target = aboutReturnFocus;
+    aboutReturnFocus = null;
+    await restoreFocus(target);
+  }
+
+  function toggleCatalogUpdates() {
+    preferences.catalogUpdates = !preferences.catalogUpdates;
+    void persist();
+  }
+
+  function toggleFadeByBattles() {
+    preferences.fadeByBattles = !preferences.fadeByBattles;
+    void persist();
+  }
+
+  function setStableBattles(kind: 'account' | 'ship', value: number) {
+    const fallback =
+      kind === 'account' ? DEFAULT_ACCOUNT_STABLE : DEFAULT_SHIP_STABLE;
+    const normalized = normalizeStableBattles(value, fallback);
+    const current =
+      kind === 'account'
+        ? preferences.accountStableBattles
+        : preferences.shipStableBattles;
+    if (normalized === current) {
+      return;
+    }
+    if (kind === 'account') {
+      preferences.accountStableBattles = normalized;
+    } else {
+      preferences.shipStableBattles = normalized;
+    }
+    void persist();
+  }
+
+  async function loadCatalogSummary(client: Client) {
+    const request = catalogRequest[client] ?? 0;
+    try {
+      const info = await catalogInfo(client);
+      if ((catalogRequest[client] ?? 0) !== request) {
+        return;
+      }
+      catalogInfos = { ...catalogInfos, [client]: info };
+    } catch {
+      // A missing summary leaves the bundled date out of the tile; the
+      // catalog itself is still loaded lazily when a roster appears.
+    }
+  }
+
+  async function updateCatalog(client: Client) {
+    const request = (catalogRequest[client] ?? 0) + 1;
+    catalogRequest[client] = request;
+    catalogBusy = { ...catalogBusy, [client]: true };
+    catalogErrors = { ...catalogErrors, [client]: '' };
+    catalogNotices = { ...catalogNotices, [client]: undefined };
+    try {
+      const previous =
+        catalogInfos[client] ??
+        (await catalogInfo(client).catch(() => undefined));
+      if ((catalogRequest[client] ?? 0) !== request) {
+        return;
+      }
+      const info = await refreshCatalog(client);
+      if ((catalogRequest[client] ?? 0) !== request) {
+        return;
+      }
+      const loaded = await loadShips(client);
+      if ((catalogRequest[client] ?? 0) !== request) {
+        return;
+      }
+      catalogInfos = { ...catalogInfos, [client]: info };
+      const unchanged =
+        previous !== undefined &&
+        previous.version === info.version &&
+        previous.date === info.date &&
+        previous.count === info.count &&
+        previous.source === info.source &&
+        previous.digest === info.digest;
+      catalogNotices = {
+        ...catalogNotices,
+        [client]: unchanged
+          ? { kind: 'current', version: info.version }
+          : { kind: 'updated', version: info.version, date: info.date },
+      };
+      if (roster?.client === client) {
+        catalog = loaded;
+        catalogClient = client;
+      }
+    } catch (error) {
+      if ((catalogRequest[client] ?? 0) !== request) {
+        return;
+      }
+      catalogErrors = {
+        ...catalogErrors,
+        [client]: errorMessage(error),
+      };
+    } finally {
+      if ((catalogRequest[client] ?? 0) === request) {
+        catalogBusy = { ...catalogBusy, [client]: false };
+      }
+    }
+  }
+
+  function onKeydown(event: KeyboardEvent) {
+    if (event.key === 'Escape') {
+      if (pendingOpen) {
+        cancelRegion();
+        return;
+      }
+      if (optInOpen) {
+        if (!networkSaving) {
+          networkErrorState = null;
+          optInOpen = false;
+        }
+        return;
+      }
+      if (aboutOpen) {
+        void closeAbout();
+        return;
+      }
+      if (settingsOpen) {
+        void closeSettings();
+      }
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'o') {
+      event.preventDefault();
+      void openFile();
+    }
+  }
+
+  async function runPoll(
+    root: string,
+    client: Client,
+    autoRegion: boolean,
+    epoch: number,
+  ) {
+    if (pollBusy) {
+      return;
+    }
+    pollBusy = true;
+    const openAtStart = openEpoch;
+    try {
+      const previous =
+        signature === null ? null : livePollKey(signature, liveRegion);
+      const result = await pollLive(root, client, previous, autoRegion);
+      if (
+        epoch !== monitorEpoch ||
+        openAtStart !== openEpoch ||
+        monitorPaused ||
+        !preferences.monitorEnabled ||
+        client !== monitorClient ||
+        autoRegion !== preferences.autoRegion ||
+        pendingOpen !== null
+      ) {
+        return;
+      }
+      if (result) {
+        signature = result.signature;
+        liveRegion = result.region;
+        monitorLiveRegion = result.region;
+        matchOrigin = 'live';
+        applyRoster(result.roster);
+      }
+    } catch (error) {
+      if (epoch === monitorEpoch && preferences.monitorEnabled) {
+        setError(error, 'monitorDirectory');
+      }
+    } finally {
+      pollBusy = false;
+    }
+  }
+
+  $effect(() => {
+    const enabled =
+      ready &&
+      preferences.monitorEnabled &&
+      preferences.gameRoot !== null &&
+      !monitorPaused &&
+      pendingOpen === null;
+    if (!enabled) {
+      return;
+    }
+    const root = preferences.gameRoot;
+    const client = monitorClient;
+    const autoRegion = preferences.autoRegion;
+    if (!root) {
+      return;
+    }
+    const epoch = monitorEpoch;
+    const timer = window.setInterval(() => {
+      void runPoll(root, client, autoRegion, epoch);
+    }, 2000);
+    void runPoll(root, client, autoRegion, epoch);
+    return () => window.clearInterval(timer);
+  });
+
+  onMount(() => {
+    systemLanguages = [
+      ...(typeof navigator !== 'undefined' && navigator.languages
+        ? Array.from(navigator.languages)
+        : []),
+      ...(typeof navigator !== 'undefined' && navigator.language
+        ? [navigator.language]
+        : []),
+    ];
+    void applicationVersion().then((value) => {
+      appVersion = value;
+    });
+    void (async () => {
+      try {
+        const loaded = await loadPreferences();
+        preferences = {
+          ...loaded,
+          region: normalizeWgRegion(loaded.region),
+          autoRegion: loaded.autoRegion !== false,
+          fadeByBattles: loaded.fadeByBattles !== false,
+          accountStableBattles: normalizeStableBattles(
+            loaded.accountStableBattles,
+            DEFAULT_PREFERENCES.accountStableBattles,
+          ),
+          shipStableBattles: normalizeStableBattles(
+            loaded.shipStableBattles,
+            DEFAULT_PREFERENCES.shipStableBattles,
+          ),
+          theme: loaded.theme === 'light' ? 'light' : 'dark',
+          language: normalizeLanguagePreference(loaded.language),
+          networkEnabled: normalizeNetworkPreference(loaded.networkEnabled),
+          autoCheckUpdates: normalizeAutoCheckPreference(
+            loaded.autoCheckUpdates,
+          ),
+          catalogUpdates: normalizeCatalogUpdatesPreference(
+            loaded.catalogUpdates,
+          ),
+          regionSelected: normalizeRegionSelectedPreference(
+            loaded.regionSelected,
+          ),
+        };
+      } catch (error) {
+        setError(error, 'loadSettings');
+        // A failed preference read must not grant network access. The backend
+        // already returns offline defaults for a corrupt file.
+        preferences = {
+          ...preferences,
+          networkEnabled: false,
+          catalogUpdates: false,
+          regionSelected: false,
+        };
+      }
+      if (!autoUpdateCheckStarted && preferences.autoCheckUpdates) {
+        autoUpdateCheckStarted = true;
+        void checkForUpdates();
+      }
+      // Resolve the install marker before monitoring can start, so a stale
+      // saved client never chooses the wrong parser on a restored folder.
+      if (preferences.gameRoot) {
+        detectedClient = await detectClient(preferences.gameRoot);
+      }
+      ready = true;
+      void loadCatalogSummary('wargaming');
+      void loadCatalogSummary('lesta');
+      if (preferences.catalogUpdates) {
+        void updateCatalog('wargaming');
+        void updateCatalog('lesta');
+      }
+    })();
+  });
+
+  $effect(() => {
+    document.documentElement.dataset.theme =
+      preferences.theme === 'light' ? 'light' : 'dark';
+  });
+
+  $effect(() => {
+    document.documentElement.lang = locale;
+    const title = t(locale, 'app.windowTitle');
+    document.title = title;
+    void setWindowTitle(title);
+  });
+</script>
+
+<svelte:window onkeydown={onKeydown} />
+
+<div class="app-shell">
+  <TitleBar {locale} />
+
+  <div class="screen-layer">
+    {#if !ready}
+      <div class="boot">{t(locale, 'app.boot')}</div>
+    {:else if screen === 'match' && roster && split}
+      <MatchView
+        {locale}
+        {roster}
+        {preferences}
+        {lookups}
+        {catalog}
+        {sort}
+        {metric}
+        {chartMode}
+        {chartVisible}
+        statsRegion={effectiveRegion}
+        {monitorPaused}
+        {failedCount}
+        {loadingCount}
+        {doneCount}
+        {totalTracked}
+        error={errorText}
+        {openBusy}
+        {canCloseMatch}
+        onSort={handleSort}
+        onMetric={(next) => {
+          metric = next;
+        }}
+        onChartMode={(next) => {
+          chartMode = next;
+        }}
+        onToggleChart={() => {
+          chartVisible = !chartVisible;
+        }}
+        onHome={() => {
+          screen = 'home';
+        }}
+        onCloseMatch={closeMatch}
+        onOpen={openFile}
+        onToggleMonitor={monitorCommand}
+        onRetry={retryFailed}
+        onSettings={() => openSettings()}
+        onRequestNetwork={requestNetwork}
+        onDismissError={() => setError('')}
+        onProfileError={(error) => setError(error, 'profileOpen')}
+      />
+    {:else}
+      <div class="home">
+        <header class="home-head">
+          <h1 class="wordmark">{t(locale, 'app.name')}</h1>
+          <div class="home-aside">
+            <div class="home-status" data-testid="home-status">
+              <span class="net-state" class:online={preferences.networkEnabled}>
+                <span class="dot" aria-hidden="true"></span>
+                {preferences.networkEnabled
+                  ? t(locale, 'home.networkState', {
+                      region: regionLabel(effectiveRegion, locale),
+                    })
+                  : t(locale, 'home.offline')}
+              </span>
+            </div>
+            {#if updateView.phase === 'available' && updateView.version}
+              <button
+                class="update-notice"
+                type="button"
+                onclick={openAbout}
+                data-testid="home-update"
+              >
+                <span class="update-mark" aria-hidden="true"></span>
+                <span
+                  >{t(locale, 'update.homeAvailable', {
+                    version: updateView.version ?? '',
+                  })}</span
+                >
+              </button>
+            {/if}
+          </div>
+        </header>
+
+        {#if errorText}
+          <div class="home-error" role="alert">
+            <span>{errorText}</span>
+            <button
+              type="button"
+              onclick={() => setError('')}
+              aria-label={t(locale, 'app.closeNotice')}
+            >×</button>
+          </div>
+        {/if}
+
+        <div class="tile-grid">
+          <div
+            class="tile tile-monitor"
+            class:running={monitorMode === 'running'}
+            class:paused={monitorMode === 'paused'}
+            class:off={monitorMode === 'off'}
+          >
+            <button
+              class="monitor-main"
+              type="button"
+              onclick={monitorTileAction}
+              data-testid="tile-monitor"
+            >
+              <span class="monitor-title">{t(locale, 'home.monitor')}</span>
+              <span class="monitor-glyph"
+                ><Icon name={monitorPaused ? 'pause' : 'monitor'} size={96} /></span
+              >
+              <span class="monitor-copy">
+                <span class="tile-state monitor-state" data-testid="tile-state"
+                  >{monitorState}</span
+                >
+                {#if preferences.gameRoot}
+                  <span
+                    class="monitor-client"
+                    data-testid="tile-client"
+                    data-client={monitorClient}
+                    aria-label={t(locale, 'home.detectedClient', {
+                      client: clientLabel(monitorClient),
+                    })}
+                    >{clientLabel(monitorClient)}</span
+                  >
+                  {#if monitorRegionShown}
+                    <span class="monitor-region" data-testid="tile-region"
+                      >{regionLabel(monitorRegionShown, locale)}</span
+                    >
+                  {/if}
+                  <span
+                    class="monitor-path"
+                    data-testid="tile-path"
+                    title={preferences.gameRoot}
+                    aria-hidden="true">{monitorPathDisplay}</span
+                  >
+                  <span class="sr-only" data-testid="tile-path-full"
+                    >{preferences.gameRoot}</span
+                  >
+                {:else}
+                  <span class="monitor-prompt" data-testid="tile-prompt"
+                    >{t(locale, 'home.monitorPrompt')}</span
+                  >
+                {/if}
+              </span>
+            </button>
+            <button
+              class="tile-aux"
+              type="button"
+              onclick={() => void chooseDirectory(false)}
+              aria-label={t(locale, 'home.chooseDirectory')}
+              title={t(locale, 'home.chooseDirectory')}
+              data-testid="tile-directory"
+            >
+              <Icon name="folder" size={20} />
+            </button>
+          </div>
+
+          <button
+            class="tile tile-open"
+            type="button"
+            onclick={openFile}
+            disabled={openBusy}
+            data-testid="tile-open"
+          >
+            <span class="tile-icon"><Icon name="open" size={125} /></span>
+            <span class="tile-label"
+              >{openBusy
+                ? t(locale, 'home.openBusy')
+                : t(locale, 'home.openReplay')}</span
+            >
+          </button>
+
+          <button
+            class="tile tile-settings"
+            type="button"
+            onclick={() => openSettings()}
+            data-testid="tile-settings"
+          >
+            <span class="tile-icon"><Icon name="settings" size={70} /></span>
+            <span class="tile-label">{t(locale, 'home.settings')}</span>
+          </button>
+
+          <button
+            class="tile tile-about"
+            type="button"
+            onclick={openAbout}
+            data-testid="tile-about"
+          >
+            <span class="tile-icon"><Icon name="info" size={70} /></span>
+            <span class="tile-label">{t(locale, 'home.about')}</span>
+          </button>
+
+          {#if roster}
+            <button
+              class="tile tile-resume"
+              type="button"
+              onclick={() => {
+                screen = 'match';
+              }}
+              data-testid="tile-resume"
+            >
+              <span class="resume-mark"><Icon name="resume" size={26} /></span>
+              <span class="resume-copy">
+                <span class="tile-label">{t(locale, 'home.resume')}</span>
+                <span class="tile-state"
+                  >{tPlural(
+                    locale,
+                    roster.players.length,
+                    'home.resumeMetaOne',
+                    'home.resumeMeta',
+                    {
+                      map: mapTitle(roster.mapName, locale),
+                      count: formatNumber(roster.players.length, locale),
+                    },
+                  )}</span
+                >
+              </span>
+            </button>
+          {/if}
+        </div>
+      </div>
+    {/if}
+  </div>
+</div>
+
+{#if settingsOpen}
+  <SettingsFlyout
+    {locale}
+    {preferences}
+    effectiveRegion={effectiveRegion}
+    {statsClient}
+    {detectedClient}
+    monitoringClient={monitorClient}
+    hasRoster={roster !== null}
+    {catalogInfos}
+    {catalogBusy}
+    {catalogErrors}
+    {catalogNotices}
+    onClose={closeSettings}
+    onSelectClient={selectClient}
+    onSelectRegion={selectRegion}
+    onToggleAutoRegion={toggleAutoRegion}
+    onPickDirectory={() => void chooseDirectory(false)}
+    onClearDirectory={clearDirectory}
+    onToggleMonitor={toggleMonitorSetting}
+    onRequestNetwork={requestNetwork}
+    onDisableNetwork={disableNetwork}
+    onToggleCatalogUpdates={toggleCatalogUpdates}
+    onUpdateCatalog={(client) => void updateCatalog(client)}
+    onToggleFade={toggleFadeByBattles}
+    onStableBattles={setStableBattles}
+    onSelectTheme={selectTheme}
+    onSelectLanguage={selectLanguage}
+  />
+{/if}
+
+{#if pendingOpen}
+  <RegionDialog
+    {locale}
+    client={pendingOpen.roster.client}
+    selected={regionChoice}
+    onSelect={(region) => {
+      regionChoice = region;
+    }}
+    onCancel={cancelRegion}
+    onConfirm={confirmRegion}
+  />
+{/if}
+
+{#if aboutOpen}
+  <AboutFlyout
+    {locale}
+    version={appVersion}
+    update={updateView}
+    autoCheckUpdates={preferences.autoCheckUpdates}
+    onToggleAutoCheck={toggleAutoCheckUpdates}
+    onCheckUpdate={() => void checkForUpdates()}
+    onInstallUpdate={() => void installOfferedUpdate()}
+    onClose={closeAbout}
+  />
+{/if}
+
+{#if optInOpen}
+  <OptInDialog
+    {locale}
+    region={effectiveRegion}
+    busy={networkSaving}
+    error={networkError}
+    onCancel={cancelNetwork}
+    onConfirm={confirmNetwork}
+  />
+{/if}
+
+<style>
+  .app-shell {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100vh;
+    overflow: hidden;
+    background: var(--app-bg);
+    color: var(--text);
+  }
+
+  .screen-layer {
+    position: relative;
+    z-index: 1;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .boot {
+    display: grid;
+    place-items: center;
+    height: 100%;
+    color: var(--text-muted);
+    font-size: 12px;
+    letter-spacing: 0.12em;
+  }
+
+  .home {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding: clamp(26px, 5.2vh, 44px) var(--inset) clamp(18px, 3.4vh, 32px);
+    --inset: max(30px, 5.8vw);
+    --cell: clamp(116px, 13.4vw, 172px);
+    --gap: 10px;
+  }
+
+  .home-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 28px;
+    flex: none;
+  }
+
+  .wordmark {
+    margin: 0;
+    color: var(--text);
+    font-family: 'Segoe UI Light', 'Microsoft YaHei Light', 'Microsoft YaHei', sans-serif;
+    font-size: clamp(42px, 5.2vw, 68px);
+    font-weight: 300;
+    letter-spacing: 0.09em;
+    line-height: 1;
+  }
+
+  .home-aside {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 10px;
+    flex: none;
+    padding-top: 4px;
+  }
+
+  .home-status {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: var(--text-secondary);
+    font-size: 11.5px;
+  }
+
+  .net-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .net-state .dot {
+    width: 6px;
+    height: 6px;
+    background: var(--text-faint);
+  }
+
+  .net-state.online {
+    color: var(--status-ok);
+  }
+
+  .net-state.online .dot {
+    background: var(--status-ok);
+  }
+
+  .update-notice {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 26px;
+    padding: 0 10px;
+    border: 0;
+    border-left: 4px solid var(--info);
+    background: var(--selected-bg);
+    color: var(--selected-text);
+    font: inherit;
+    font-size: 11px;
+    letter-spacing: 0.03em;
+    cursor: pointer;
+  }
+
+  .update-notice:hover {
+    background: var(--selected-bg-hover);
+  }
+
+  .update-notice:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  .update-mark {
+    width: 6px;
+    height: 6px;
+    flex: none;
+    background: var(--info);
+  }
+
+  .home-error {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex: none;
+    max-width: 680px;
+    margin-top: 14px;
+    padding: 6px 10px;
+    border-left: 4px solid var(--error-border);
+    background: var(--error-bg);
+    color: var(--error-text);
+    font-size: 11px;
+  }
+
+  .home-error span {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .home-error button {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--error-text);
+    font-size: 15px;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .tile-grid {
+    display: grid;
+    grid-template-columns: repeat(4, var(--cell));
+    grid-template-rows: repeat(2, var(--cell));
+    grid-auto-rows: 52px;
+    gap: var(--gap);
+    align-self: flex-start;
+    margin-top: clamp(30px, 7.6vh, 70px);
+  }
+
+  .tile {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-end;
+    min-width: 0;
+    padding: 13px;
+    border: 0;
+    background: var(--tile);
+    color: var(--tile-ink, #ffffff);
+    text-align: left;
+    cursor: pointer;
+    --tile-ink: #ffffff;
+    --tile-focus: #ffffff;
+  }
+
+  .tile:hover {
+    background: var(--tile-hover);
+  }
+
+  .tile:active {
+    background: var(--tile-press);
+  }
+
+  .tile:focus-visible {
+    outline: 3px solid var(--tile-focus);
+    outline-offset: -4px;
+  }
+
+  .tile:disabled {
+    opacity: 0.6;
+    cursor: wait;
+  }
+
+  .tile-icon {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 40px;
+    left: 0;
+    display: grid;
+    place-items: center;
+    color: var(--tile-ink);
+    pointer-events: none;
+  }
+
+  .tile-icon :global(svg) {
+    width: clamp(48px, 6vw, 70px);
+    height: auto;
+  }
+
+  .tile-open .tile-icon :global(svg) {
+    width: clamp(64px, 6.4vw, 84px);
+    height: auto;
+  }
+
+  .tile-label {
+    position: relative;
+    z-index: 1;
+    overflow: hidden;
+    max-width: 100%;
+    color: var(--tile-ink);
+    font-family: 'Segoe UI Light', 'Microsoft YaHei Light', 'Microsoft YaHei', sans-serif;
+    font-size: 19px;
+    font-weight: 300;
+    letter-spacing: 0.04em;
+    line-height: 1.15;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tile-state {
+    position: relative;
+    z-index: 1;
+    overflow: hidden;
+    max-width: 100%;
+    margin-top: 3px;
+    color: var(--tile-ink);
+    font-size: 10px;
+    letter-spacing: 0.02em;
+    line-height: 1.25;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tile-open {
+    grid-column: span 2;
+    grid-row: span 1;
+    --tile: #b83a24;
+    --tile-hover: #c94a30;
+    --tile-press: #9e301d;
+    padding: 13px 16px;
+  }
+
+  .tile-open .tile-icon {
+    bottom: 42px;
+  }
+
+  .tile-open .tile-label {
+    font-size: clamp(18px, 2vw, 24px);
+  }
+
+  .tile-monitor {
+    grid-column: span 2;
+    grid-row: span 2;
+    padding: 0;
+    overflow: hidden;
+    --tile: #00707e;
+    --tile-hover: #008392;
+    --tile-press: #005d69;
+  }
+
+  .tile-monitor.running {
+    --tile: #008638;
+    --tile-hover: #007a32;
+    --tile-press: #00682a;
+  }
+
+  .tile-monitor.paused {
+    --tile: #ffb900;
+    --tile-hover: #f0ae00;
+    --tile-press: #d99c00;
+    --tile-ink: #1a1a1a;
+    --tile-focus: #1a1a1a;
+  }
+
+  .monitor-main {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-start;
+    width: 100%;
+    min-height: 0;
+    min-width: 0;
+    padding: 18px 20px 17px;
+    border: 0;
+    background: transparent;
+    color: var(--tile-ink);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .monitor-title {
+    position: relative;
+    z-index: 1;
+    display: block;
+    overflow: hidden;
+    max-width: calc(100% - 42px);
+    color: var(--tile-ink);
+    font-family: 'Segoe UI Semibold', 'Microsoft YaHei UI', sans-serif;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    line-height: 1.2;
+    text-overflow: ellipsis;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .monitor-glyph {
+    display: grid;
+    flex: 1;
+    place-items: center;
+    width: 100%;
+    min-height: 0;
+    margin: 4px 0;
+    color: var(--tile-ink);
+    pointer-events: none;
+  }
+
+  .monitor-glyph :global(svg) {
+    width: clamp(72px, 8vw, 108px);
+    height: auto;
+  }
+
+  .monitor-copy {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    width: 100%;
+    min-width: 0;
+    color: var(--tile-ink);
+  }
+
+  .monitor-state {
+    max-width: 100%;
+    margin-top: 0;
+    overflow: hidden;
+    color: var(--tile-ink);
+    font-family: 'Segoe UI Light', 'Microsoft YaHei Light', 'Microsoft YaHei', sans-serif;
+    font-size: clamp(24px, 2.4vw, 32px);
+    font-weight: 300;
+    letter-spacing: 0.04em;
+    line-height: 1.1;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .monitor-client {
+    max-width: 100%;
+    margin-top: 6px;
+    overflow: hidden;
+    color: var(--tile-ink);
+    font-size: clamp(12px, 1.1vw, 14px);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    line-height: 1.25;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .monitor-region {
+    max-width: 100%;
+    margin-top: 1px;
+    overflow: hidden;
+    color: var(--tile-ink);
+    font-size: clamp(10.5px, 1vw, 12px);
+    line-height: 1.25;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .monitor-path {
+    display: block;
+    width: 100%;
+    margin-top: 5px;
+    overflow: hidden;
+    color: var(--tile-ink);
+    font-family: 'Cascadia Mono', 'Consolas', monospace;
+    font-size: clamp(9.5px, 0.85vw, 10.5px);
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .monitor-prompt {
+    max-width: 100%;
+    margin-top: 6px;
+    color: var(--tile-ink);
+    font-size: clamp(11px, 1vw, 12.5px);
+    line-height: 1.35;
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+
+  .monitor-main:focus-visible {
+    outline: 3px solid var(--tile-focus);
+    outline-offset: -4px;
+  }
+
+  .tile-settings {
+    --tile: #5a47a8;
+    --tile-hover: #6955bb;
+    --tile-press: #4c3b8f;
+  }
+
+  .tile-about {
+    --tile: #256178;
+    --tile-hover: #2d718a;
+    --tile-press: #1e5265;
+  }
+
+  .tile-resume {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 13px;
+    padding: 0 18px;
+    --tile: #1d4fa3;
+    --tile-hover: #245cba;
+    --tile-press: #173f85;
+  }
+
+  .resume-mark {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 30px;
+    height: 30px;
+    border: 1.5px solid rgba(255, 255, 255, 0.62);
+    border-radius: 50%;
+  }
+
+  .resume-copy {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .tile-resume .tile-label {
+    font-size: 16px;
+    letter-spacing: 0.06em;
+  }
+
+  .tile-resume .tile-state {
+    margin-top: 2px;
+  }
+
+  .tile-aux {
+    position: absolute;
+    top: 13px;
+    right: 13px;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 1.5px solid var(--tile-ink);
+    background: transparent;
+    color: var(--tile-ink);
+    cursor: pointer;
+  }
+
+  .tile-aux:hover {
+    background: rgba(0, 0, 0, 0.18);
+  }
+
+  .tile-aux:focus-visible {
+    outline: 2px solid var(--tile-focus);
+    outline-offset: 2px;
+  }
+
+  .tile-aux :global(svg) {
+    width: 20px;
+    height: 20px;
+  }
+
+  @media (max-width: 1000px) {
+    .home {
+      padding: 26px var(--inset) 20px;
+      --cell: clamp(112px, 14.4vw, 144px);
+      --gap: 8px;
+    }
+
+    .monitor-main {
+      padding: 14px 14px 12px;
+    }
+
+    .tile-aux {
+      top: 10px;
+      right: 10px;
+      width: 24px;
+      height: 24px;
+    }
+
+    .tile-aux :global(svg) {
+      width: 16px;
+      height: 16px;
+    }
+
+    .wordmark {
+      font-size: 45px;
+    }
+
+    .tile-grid {
+      margin-top: 34px;
+    }
+
+    .tile-open .tile-label {
+      font-size: 20px;
+    }
+
+    .tile-label {
+      font-size: 16px;
+    }
+
+    .tile-resume .tile-state {
+      font-size: 9.5px;
+    }
+  }
+
+  @media (max-width: 700px) {
+    .home-head {
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .home-aside {
+      align-items: flex-start;
+    }
+
+    .tile-grid {
+      grid-template-columns: repeat(3, var(--cell));
+    }
+
+    .tile-monitor,
+    .tile-open {
+      grid-column: span 2;
+    }
+
+  }
+</style>

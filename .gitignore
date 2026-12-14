@@ -9,4 +9,7 @@ dist/
 .env.*
 !.env.example
 *.wowsreplay
+*.korablireplay
 tempArenaInfo.json
+*.log
+*.tsbuildinfo

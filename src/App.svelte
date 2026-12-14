@@ -48,7 +48,6 @@
     monitorRegionFor,
     monitoringClientFor,
     normalizeWgRegion,
-    statsClientFor,
   } from './lib/region.js';
   import { catalogInfo, loadShips, refreshCatalog } from './lib/ships';
   import {
@@ -74,6 +73,7 @@
   } from './lib/update';
   import AboutFlyout from './lib/components/AboutFlyout.svelte';
   import Icon from './lib/components/Icon.svelte';
+  import LiveTile from './lib/components/LiveTile.svelte';
   import MatchView from './lib/components/MatchView.svelte';
   import OptInDialog from './lib/components/OptInDialog.svelte';
   import RegionDialog from './lib/components/RegionDialog.svelte';
@@ -82,13 +82,24 @@
 
   let preferences = $state<Preferences>({ ...DEFAULT_PREFERENCES });
   let ready = $state(false);
-  let roster = $state<Roster | null>(null);
+  let view = $state<'home' | 'live' | 'manual'>('home');
+  // The live session owns the monitored match. It keeps updating in the
+  // background while a manual replay is open or a region choice is pending.
+  let liveRoster = $state<Roster | null>(null);
+  let liveLookups = $state<Record<string, Lookup>>({});
+  let liveSort = $state<SortState>({ key: 'default', direction: 'desc' });
+  let liveCatalog = $state<Record<string, ShipInfo>>({});
+  let liveCatalogClient = $state<Client | null>(null);
+  let liveStatsRegion = $state<Region | null>(null);
+  // The manual session owns the replay the user opened. Polls and live region
+  // detection never overwrite it.
+  let manualRoster = $state<Roster | null>(null);
+  let manualLookups = $state<Record<string, Lookup>>({});
+  let manualSort = $state<SortState>({ key: 'default', direction: 'desc' });
+  let manualCatalog = $state<Record<string, ShipInfo>>({});
+  let manualCatalogClient = $state<Client | null>(null);
+  let manualRegion = $state<Region | null>(null);
   let signature = $state<string | null>(null);
-  let lookups = $state<Record<string, Lookup>>({});
-  let catalog = $state<Record<string, ShipInfo>>({});
-  let catalogClient: Client | null = null;
-  let screen = $state<'home' | 'match'>('home');
-  let sort = $state<SortState>({ key: 'default', direction: 'desc' });
   let metric = $state<MetricSet>('account');
   let chartMode = $state<ChartMode>('lineDesc');
   let chartVisible = $state(true);
@@ -96,14 +107,13 @@
   let monitorPaused = $state(false);
   let detectedClient = $state<Client | null>(null);
   let liveRegion = $state<Region | null>(null);
+  let liveFallbackRegion = $state<Region>(
+    normalizeWgRegion(DEFAULT_PREFERENCES.region),
+  );
+  let liveRegionSelected = $state(false);
   let monitorLiveRegion = $state<Region | null>(null);
-  let matchOrigin = $state<'manual' | 'live' | null>(null);
   let regionChoice = $state<Region>('asia');
-  let pendingOpen = $state<{
-    roster: Roster;
-    wasPaused: boolean;
-    wasRunning: boolean;
-  } | null>(null);
+  let pendingOpen = $state<{ roster: Roster } | null>(null);
   let regionReturnFocus: HTMLElement | null = null;
   let settingsOpen = $state(false);
   let aboutOpen = $state(false);
@@ -123,8 +133,8 @@
   let updateView = $state<UpdateView>({ ...INITIAL_UPDATE_VIEW });
 
   let errorTimer: number | undefined;
-  let openEpoch = 0;
-  let monitorEpoch = 0;
+  let monitorEpoch = $state(0);
+  let directoryRequest = 0;
   let pollBusy = false;
   let catalogRequest: Partial<Record<Client, number>> = {};
   let updateCheckInFlight = false;
@@ -145,46 +155,162 @@
       : '',
   );
 
-  const statsScheduler = new StatsScheduler<Stats>({
-    onLoading: (key) => {
-      lookups = { ...lookups, [key]: { state: 'loading' } };
-    },
-    onDone: (key, stats) => {
-      lookups = { ...lookups, [key]: { state: 'done', stats } };
-    },
-    onError: (key, error) => {
-      lookups = {
-        ...lookups,
-        [key]: { state: 'error', message: errorMessage(error) },
-      };
-    },
-  });
+  function makeScheduler(kind: 'live' | 'manual') {
+    return new StatsScheduler<Stats>({
+      onLoading: (key) => {
+        setSessionLookup(kind, key, { state: 'loading' });
+      },
+      onDone: (key, stats) => {
+        setSessionLookup(kind, key, { state: 'done', stats });
+      },
+      onError: (key, error) => {
+        setSessionLookup(kind, key, {
+          state: 'error',
+          message: errorMessage(error),
+        });
+      },
+    });
+  }
 
-  const split = $derived(roster ? splitTeams(roster) : null);
+  const liveScheduler = makeScheduler('live');
+  const manualScheduler = makeScheduler('manual');
+
+  function setSessionLookup(kind: 'live' | 'manual', key: string, value: Lookup) {
+    if (kind === 'live') {
+      liveLookups = { ...liveLookups, [key]: value };
+    } else {
+      manualLookups = { ...manualLookups, [key]: value };
+    }
+  }
+
+  function schedulerFor(kind: 'live' | 'manual') {
+    return kind === 'live' ? liveScheduler : manualScheduler;
+  }
+
+  function sessionLookups(kind: 'live' | 'manual') {
+    return kind === 'live' ? liveLookups : manualLookups;
+  }
+
   const monitorClient = $derived(
     monitoringClientFor(detectedClient, preferences.client),
   );
-  const statsClient = $derived(
-    statsClientFor(roster?.client ?? null, monitorClient),
+  const liveEffectiveRegion = $derived.by((): Region | null => {
+    if (!liveRoster) {
+      return null;
+    }
+    return (
+      liveStatsRegion ??
+      effectiveRegionFor(liveRoster.client, liveFallbackRegion, liveRegion)
+    );
+  });
+  const liveDisplayRegion = $derived.by((): Region | null => {
+    if (!liveRoster) {
+      return null;
+    }
+    return monitorRegionFor(liveRoster.client, {
+      autoRegion: preferences.autoRegion,
+      savedRegion: liveFallbackRegion,
+      liveRegion,
+      regionSelected: liveRegionSelected,
+    });
+  });
+  const manualEffectiveRegion = $derived.by((): Region => {
+    if (!manualRoster) {
+      return normalizeWgRegion(preferences.region);
+    }
+    return effectiveRegionFor(
+      manualRoster.client,
+      normalizeWgRegion(manualRegion ?? preferences.region),
+      null,
+    );
+  });
+  const currentRoster = $derived(
+    view === 'manual' ? manualRoster : view === 'live' ? liveRoster : null,
   );
-  const effectiveRegion = $derived(
-    effectiveRegionFor(statsClient, preferences.region, liveRegion),
+  const currentLookups = $derived(
+    view === 'manual' ? manualLookups : liveLookups,
+  );
+  const currentCatalog = $derived(
+    view === 'manual' ? manualCatalog : liveCatalog,
+  );
+  const currentSort = $derived(view === 'manual' ? manualSort : liveSort);
+  const currentRegion = $derived.by((): Region => {
+    if (view === 'manual') {
+      return manualEffectiveRegion;
+    }
+    return (
+      liveEffectiveRegion ?? normalizeWgRegion(liveFallbackRegion)
+    );
+  });
+  const currentSplit = $derived(
+    currentRoster ? splitTeams(currentRoster) : null,
   );
   const canCloseMatch = $derived(
-    screen === 'match' && roster !== null && matchOrigin === 'manual',
+    view === 'manual' && manualRoster !== null,
   );
   const totalTracked = $derived(
-    roster ? roster.players.filter((player) => !isBotPlayer(player)).length : 0,
+    currentRoster
+      ? currentRoster.players.filter((player) => !isBotPlayer(player)).length
+      : 0,
   );
   const loadingCount = $derived(
-    Object.values(lookups).filter((lookup) => lookup.state === 'loading').length,
+    Object.values(currentLookups).filter((lookup) => lookup.state === 'loading')
+      .length,
   );
   const failedCount = $derived(
-    Object.values(lookups).filter((lookup) => lookup.state === 'error').length,
+    Object.values(currentLookups).filter((lookup) => lookup.state === 'error')
+      .length,
   );
   const doneCount = $derived(
-    Object.values(lookups).filter((lookup) => lookup.state === 'done').length,
+    Object.values(currentLookups).filter((lookup) => lookup.state === 'done')
+      .length,
   );
+  const displayRegion = $derived.by((): Region => {
+    if (view === 'manual' && manualRoster) {
+      return manualEffectiveRegion;
+    }
+    if (liveRoster) {
+      return (
+        liveEffectiveRegion ??
+        effectiveRegionFor(liveRoster.client, liveFallbackRegion, liveRegion)
+      );
+    }
+    return effectiveRegionFor(monitorClient, preferences.region, liveRegion);
+  });
+  const settingsSource = $derived.by((): 'manual' | 'live' | 'monitor' => {
+    if (view === 'manual' && manualRoster) {
+      return 'manual';
+    }
+    if (liveRoster) {
+      return 'live';
+    }
+    if (manualRoster) {
+      return 'manual';
+    }
+    return 'monitor';
+  });
+  const settingsStatsClient = $derived.by((): Client => {
+    if (settingsSource === 'manual' && manualRoster) {
+      return manualRoster.client;
+    }
+    if (settingsSource === 'live' && liveRoster) {
+      return liveRoster.client;
+    }
+    return monitorClient;
+  });
+  const settingsEffectiveRegion = $derived.by((): Region => {
+    if (settingsSource === 'manual' && manualRoster) {
+      return manualEffectiveRegion;
+    }
+    if (settingsSource === 'live' && liveRoster) {
+      return (
+        liveEffectiveRegion ??
+        effectiveRegionFor(liveRoster.client, liveFallbackRegion, liveRegion)
+      );
+    }
+    return effectiveRegionFor(monitorClient, preferences.region, liveRegion);
+  });
+  const settingsHasRoster = $derived(settingsSource !== 'monitor');
 
   const monitorState = $derived.by(() => {
     if (!preferences.gameRoot) {
@@ -250,48 +376,86 @@
     }
   }
 
-  async function ensureCatalog(client: Client) {
-    if (catalogClient === client && Object.keys(catalog).length > 0) {
+  async function ensureCatalog(kind: 'live' | 'manual', client: Client) {
+    const currentClient =
+      kind === 'live' ? liveCatalogClient : manualCatalogClient;
+    const currentCatalog = kind === 'live' ? liveCatalog : manualCatalog;
+    if (currentClient === client && Object.keys(currentCatalog).length > 0) {
       return;
     }
     try {
       const loaded = await loadShips(client);
-      if (roster?.client === client) {
-        catalog = loaded;
-        catalogClient = client;
+      const current = kind === 'live' ? liveRoster : manualRoster;
+      if (current?.client === client) {
+        if (kind === 'live') {
+          liveCatalog = loaded;
+          liveCatalogClient = client;
+        } else {
+          manualCatalog = loaded;
+          manualCatalogClient = client;
+        }
       }
     } catch (error) {
       setError(error, 'catalogRead');
     }
   }
 
-  function applyRoster(next: Roster, forceNew = false): boolean {
-    const previous = roster;
-    const same = !forceNew && previous !== null && sameBattle(previous, next);
-    roster = next;
+  /**
+   * A live poll only ever changes the live session. Growth of the same battle
+   * keeps the sort and lookups; a new battle or a changed region resets them.
+   */
+  function applyLiveRoster(next: Roster, detectedRegion: Region | null) {
+    const previous = liveRoster;
+    const same = previous !== null && sameBattle(previous, next);
+    const region = effectiveRegionFor(
+      next.client,
+      liveFallbackRegion,
+      detectedRegion,
+    );
+    const previousRegion = liveStatsRegion;
+    liveRoster = next;
+    liveRegion = detectedRegion;
+    monitorLiveRegion = detectedRegion;
+    if (liveCatalogClient !== next.client) {
+      liveCatalog = {};
+      liveCatalogClient = null;
+    }
+    void ensureCatalog('live', next.client);
     if (!same) {
-      sort = { key: 'default', direction: 'desc' };
-      lookups = {};
+      liveSort = { key: 'default', direction: 'desc' };
+      liveStatsRegion = region;
+      startSessionStats('live', next, region);
+      return;
     }
-    if (catalogClient !== next.client) {
-      catalog = {};
-      catalogClient = null;
-    }
-    void ensureCatalog(next.client);
-    if (same) {
-      refreshStats(next);
+    liveStatsRegion = region;
+    if (region !== previousRegion) {
+      startSessionStats('live', next, region);
     } else {
-      startStats(next);
+      refreshSessionStats('live', next, region);
     }
-    return same;
   }
 
-  function statsTasks(current: Roster): ScheduledTask<Stats>[] {
+  function applyManualRoster(next: Roster) {
+    manualRoster = next;
+    manualSort = { key: 'default', direction: 'desc' };
+    manualLookups = {};
+    if (manualCatalogClient !== next.client) {
+      manualCatalog = {};
+      manualCatalogClient = null;
+    }
     const region = effectiveRegionFor(
-      current.client,
-      preferences.region,
-      liveRegion,
+      next.client,
+      normalizeWgRegion(manualRegion ?? preferences.region),
+      null,
     );
+    startSessionStats('manual', next, region);
+    void ensureCatalog('manual', next.client);
+  }
+
+  function statsTasks(
+    current: Roster,
+    region: Region,
+  ): ScheduledTask<Stats>[] {
     const client = current.client;
     return current.players
       .filter((player) => !isBotPlayer(player))
@@ -317,40 +481,68 @@
     return value;
   }
 
-  function startStats(current: Roster) {
-    statsScheduler.reset();
-    lookups = {};
-    statsScheduler.setEnabled(preferences.networkEnabled);
+  function startSessionStats(
+    kind: 'live' | 'manual',
+    current: Roster,
+    region: Region,
+  ) {
+    const scheduler = schedulerFor(kind);
+    scheduler.reset();
+    if (kind === 'live') {
+      liveLookups = {};
+    } else {
+      manualLookups = {};
+    }
+    scheduler.setEnabled(preferences.networkEnabled);
     if (!preferences.networkEnabled) {
       return;
     }
-    statsScheduler.update(statsTasks(current));
+    scheduler.update(statsTasks(current, region));
   }
 
-  function refreshStats(current: Roster) {
+  function refreshSessionStats(
+    kind: 'live' | 'manual',
+    current: Roster,
+    region: Region,
+  ) {
     if (!preferences.networkEnabled) {
       return;
     }
-    const tasks = statsTasks(current);
+    const scheduler = schedulerFor(kind);
+    const tasks = statsTasks(current, region);
+    const existing = sessionLookups(kind);
     const relevant = new Set(tasks.map((task) => task.key));
-    if (Object.keys(lookups).some((key) => !relevant.has(key))) {
+    if (Object.keys(existing).some((key) => !relevant.has(key))) {
       const kept: Record<string, Lookup> = {};
-      for (const [key, lookup] of Object.entries(lookups)) {
+      for (const [key, lookup] of Object.entries(existing)) {
         if (relevant.has(key)) {
           kept[key] = lookup;
         }
       }
-      lookups = kept;
+      if (kind === 'live') {
+        liveLookups = kept;
+      } else {
+        manualLookups = kept;
+      }
     }
-    statsScheduler.retain(relevant);
-    statsScheduler.update(tasks);
+    scheduler.retain(relevant);
+    scheduler.update(tasks);
   }
 
   function retryFailed() {
-    if (!roster || !preferences.networkEnabled) {
+    if (!currentRoster || !preferences.networkEnabled) {
       return;
     }
-    statsScheduler.retry(statsTasks(roster));
+    const kind = view === 'manual' ? 'manual' : 'live';
+    const region =
+      kind === 'manual'
+        ? manualEffectiveRegion
+        : effectiveRegionFor(
+            currentRoster.client,
+            liveFallbackRegion,
+            liveRegion,
+          );
+    schedulerFor(kind).retry(statsTasks(currentRoster, region));
   }
 
   async function openFile() {
@@ -363,22 +555,14 @@
       if (!path) {
         return;
       }
-      openEpoch += 1;
       const next = await openReplay(path, monitorClient);
       if (next.client === 'wargaming') {
         // The file is parsed but no statistics are requested until the user
-        // confirms a region. Monitoring is paused while the dialog is open so
-        // a live poll cannot replace the pending roster or its choices.
+        // confirms a region. The dialog suspends the manual viewer only; live
+        // monitoring and its region keep running in the background.
         regionReturnFocus = rememberFocus();
-        pendingOpen = {
-          roster: next,
-          wasPaused: monitorPaused,
-          wasRunning: preferences.monitorEnabled && !monitorPaused,
-        };
+        pendingOpen = { roster: next };
         regionChoice = normalizeWgRegion(preferences.region);
-        if (preferences.monitorEnabled) {
-          monitorPaused = true;
-        }
         return;
       }
       completeManualOpen(next, null);
@@ -390,19 +574,17 @@
   }
 
   function completeManualOpen(next: Roster, region: Region | null) {
-    openEpoch += 1;
-    signature = null;
-    liveRegion = null;
-    matchOrigin = 'manual';
+    // A confirmed region belongs to the manual session. The live session
+    // keeps its own fallback and detected region untouched.
     if (region !== null) {
       preferences.region = normalizeWgRegion(region);
       preferences.regionSelected = true;
+      manualRegion = normalizeWgRegion(region);
+    } else {
+      manualRegion = null;
     }
-    applyRoster(next, true);
-    screen = 'match';
-    if (preferences.monitorEnabled) {
-      monitorPaused = true;
-    }
+    applyManualRoster(next);
+    view = 'manual';
     void persist();
   }
 
@@ -426,31 +608,44 @@
     pendingOpen = null;
     const target = regionReturnFocus;
     regionReturnFocus = null;
-    // Return to the exact previous view. A monitor that ran before the open
-    // continues to run; a paused one stays paused.
-    monitorPaused = preferences.monitorEnabled
-      ? pending.wasPaused || !pending.wasRunning
-      : false;
+    // Return to the exact previous view. Monitoring was never paused, so it
+    // continues in the state it had before the dialog opened.
     void restoreFocus(target);
   }
 
-  function closeMatch() {
-    if (!roster || matchOrigin !== 'manual') {
+  function closeManual() {
+    if (!manualRoster) {
       return;
     }
-    openEpoch += 1;
-    monitorEpoch += 1;
-    statsScheduler.reset();
-    statsScheduler.setEnabled(false);
-    roster = null;
-    signature = null;
-    lookups = {};
-    sort = { key: 'default', direction: 'desc' };
+    manualScheduler.reset();
+    manualScheduler.setEnabled(false);
+    manualRoster = null;
+    manualLookups = {};
+    manualSort = { key: 'default', direction: 'desc' };
+    manualCatalog = {};
+    manualCatalogClient = null;
+    manualRegion = null;
+    if (view === 'manual') {
+      view = 'home';
+    }
+  }
+
+  /** Drops a live session that belonged to the previous folder or client. */
+  function resetLiveSession() {
+    liveScheduler.reset();
+    liveScheduler.setEnabled(false);
+    liveRoster = null;
+    liveLookups = {};
+    liveSort = { key: 'default', direction: 'desc' };
+    liveCatalog = {};
+    liveCatalogClient = null;
+    liveStatsRegion = null;
     liveRegion = null;
-    matchOrigin = null;
-    screen = 'home';
-    if (preferences.monitorEnabled) {
-      monitorPaused = true;
+    monitorLiveRegion = null;
+    signature = null;
+    monitorEpoch += 1;
+    if (view === 'live') {
+      view = 'home';
     }
   }
 
@@ -460,20 +655,30 @@
       if (!path) {
         return;
       }
-      preferences.gameRoot = path;
-      signature = null;
-      monitorEpoch += 1;
-      liveRegion = null;
-      monitorLiveRegion = null;
-      detectedClient = null;
-      const epoch = monitorEpoch;
+      const request = directoryRequest + 1;
+      directoryRequest = request;
+      const previousRoot = preferences.gameRoot;
       const detected = await detectClient(path);
-      if (epoch === monitorEpoch) {
-        detectedClient = detected;
+      if (request !== directoryRequest) {
+        return;
+      }
+      const previousClient = monitorClient;
+      const nextClient = monitoringClientFor(detected, preferences.client);
+      const sourceChanged =
+        path !== previousRoot || nextClient !== previousClient;
+      preferences.gameRoot = path;
+      detectedClient = detected;
+      if (sourceChanged) {
+        resetLiveSession();
       }
       if (enableMonitor) {
+        const wasRunning = preferences.monitorEnabled && !monitorPaused;
         preferences.monitorEnabled = true;
         monitorPaused = false;
+        if (!sourceChanged && !wasRunning) {
+          signature = null;
+          monitorEpoch += 1;
+        }
       }
       await persist();
     } catch (error) {
@@ -492,14 +697,18 @@
   }
 
   function clearDirectory() {
+    directoryRequest += 1;
+    const hadSource =
+      preferences.gameRoot !== null ||
+      detectedClient !== null ||
+      liveRoster !== null;
     preferences.gameRoot = null;
     preferences.monitorEnabled = false;
     monitorPaused = false;
     detectedClient = null;
-    liveRegion = null;
-    monitorLiveRegion = null;
-    signature = null;
-    monitorEpoch += 1;
+    if (hadSource) {
+      resetLiveSession();
+    }
     void persist();
   }
 
@@ -540,6 +749,22 @@
   }
 
   function monitorTileAction() {
+    if (liveRoster) {
+      view = 'live';
+      return;
+    }
+    if (preferences.monitorEnabled) {
+      if (monitorPaused) {
+        resumeMonitor();
+      } else {
+        pauseMonitor();
+      }
+      return;
+    }
+    enableMonitor();
+  }
+
+  function monitorToggleAction() {
     if (preferences.monitorEnabled) {
       if (monitorPaused) {
         resumeMonitor();
@@ -552,26 +777,22 @@
   }
 
   function monitorCommand() {
-    if (preferences.monitorEnabled) {
-      if (monitorPaused) {
-        resumeMonitor();
-      } else {
-        pauseMonitor();
-      }
-      return;
-    }
-    enableMonitor();
+    monitorToggleAction();
   }
 
   function selectClient(client: Client) {
     if (preferences.client === client) {
       return;
     }
+    const previousClient = monitoringClientFor(
+      detectedClient,
+      preferences.client,
+    );
     preferences.client = client;
-    signature = null;
-    liveRegion = null;
-    monitorLiveRegion = null;
-    monitorEpoch += 1;
+    const nextClient = monitoringClientFor(detectedClient, preferences.client);
+    if (nextClient !== previousClient) {
+      resetLiveSession();
+    }
     void persist();
   }
 
@@ -595,20 +816,38 @@
     if (!isWgRegion(region)) {
       return;
     }
-    preferences.region = region;
+    const normalized = normalizeWgRegion(region);
+    preferences.region = normalized;
     preferences.regionSelected = true;
+    liveFallbackRegion = normalized;
+    liveRegionSelected = true;
     void persist();
+    // The manual WoWs session follows an explicit settings change.
+    if (manualRoster && manualRoster.client === 'wargaming') {
+      manualRegion = null;
+      if (preferences.networkEnabled) {
+        startSessionStats('manual', manualRoster, normalized);
+      } else {
+        manualScheduler.setEnabled(false);
+        manualLookups = {};
+      }
+    }
     // A detected live region keeps priority until it is cleared or automatic
     // detection is disabled, so a fallback edit must not requery that battle.
-    if (liveRegion !== null && matchOrigin === 'live') {
-      return;
-    }
-    if (roster && statsClient === 'wargaming') {
-      if (preferences.networkEnabled) {
-        startStats(roster);
-      } else {
-        statsScheduler.setEnabled(false);
-        lookups = {};
+    if (
+      liveRoster &&
+      liveRoster.client === 'wargaming' &&
+      (liveRegion === null || !preferences.autoRegion)
+    ) {
+      const next = normalizeWgRegion(normalized);
+      if (liveStatsRegion !== next) {
+        liveStatsRegion = next;
+        if (preferences.networkEnabled) {
+          startSessionStats('live', liveRoster, next);
+        } else {
+          liveScheduler.setEnabled(false);
+          liveLookups = {};
+        }
       }
     }
   }
@@ -622,12 +861,22 @@
     signature = null;
     monitorEpoch += 1;
     void persist();
-    if (roster && statsClient === 'wargaming') {
-      if (preferences.networkEnabled) {
-        startStats(roster);
-      } else {
-        statsScheduler.setEnabled(false);
-        lookups = {};
+    // Automatic detection only affects the live session. A manual replay
+    // keeps the region the user chose for it.
+    if (liveRoster && liveRoster.client === 'wargaming') {
+      const next = effectiveRegionFor(
+        liveRoster.client,
+        liveFallbackRegion,
+        liveRegion,
+      );
+      if (next !== liveStatsRegion) {
+        liveStatsRegion = next;
+        if (preferences.networkEnabled) {
+          startSessionStats('live', liveRoster, next);
+        } else {
+          liveScheduler.setEnabled(false);
+          liveLookups = {};
+        }
       }
     }
   }
@@ -660,8 +909,16 @@
       await savePreferences(candidate);
       preferences.networkEnabled = true;
       optInOpen = false;
-      if (roster) {
-        startStats(roster);
+      if (liveRoster) {
+        startSessionStats(
+          'live',
+          liveRoster,
+          liveEffectiveRegion ??
+            effectiveRegionFor(liveRoster.client, liveFallbackRegion, liveRegion),
+        );
+      }
+      if (manualRoster) {
+        startSessionStats('manual', manualRoster, manualEffectiveRegion);
       }
     } catch (error) {
       networkErrorState = { error, fallback: 'saveSettings' };
@@ -674,8 +931,10 @@
     networkErrorState = null;
     preferences.networkEnabled = false;
     void persist();
-    statsScheduler.setEnabled(false);
-    lookups = {};
+    liveScheduler.setEnabled(false);
+    manualScheduler.setEnabled(false);
+    liveLookups = {};
+    manualLookups = {};
   }
 
   function updateFailureCode(error: unknown): string {
@@ -790,17 +1049,25 @@
   }
 
   function handleSort(key: SortKey) {
-    if (sort.key === key) {
-      sort = {
+    const kind = view === 'manual' ? 'manual' : 'live';
+    const current = kind === 'manual' ? manualSort : liveSort;
+    let next: SortState;
+    if (current.key === key) {
+      next = {
         key,
-        direction: sort.direction === 'asc' ? 'desc' : 'asc',
+        direction: current.direction === 'asc' ? 'desc' : 'asc',
       };
-      return;
+    } else {
+      next = {
+        key,
+        direction: key === 'player' || key === 'ship' ? 'asc' : 'desc',
+      };
     }
-    sort = {
-      key,
-      direction: key === 'player' || key === 'ship' ? 'asc' : 'desc',
-    };
+    if (kind === 'manual') {
+      manualSort = next;
+    } else {
+      liveSort = next;
+    }
   }
 
   function rememberFocus(): HTMLElement | null {
@@ -921,9 +1188,13 @@
           ? { kind: 'current', version: info.version }
           : { kind: 'updated', version: info.version, date: info.date },
       };
-      if (roster?.client === client) {
-        catalog = loaded;
-        catalogClient = client;
+      if (liveRoster?.client === client) {
+        liveCatalog = loaded;
+        liveCatalogClient = client;
+      }
+      if (manualRoster?.client === client) {
+        manualCatalog = loaded;
+        manualCatalogClient = client;
       }
     } catch (error) {
       if ((catalogRequest[client] ?? 0) !== request) {
@@ -978,28 +1249,22 @@
       return;
     }
     pollBusy = true;
-    const openAtStart = openEpoch;
     try {
       const previous =
         signature === null ? null : livePollKey(signature, liveRegion);
       const result = await pollLive(root, client, previous, autoRegion);
       if (
         epoch !== monitorEpoch ||
-        openAtStart !== openEpoch ||
         monitorPaused ||
         !preferences.monitorEnabled ||
         client !== monitorClient ||
-        autoRegion !== preferences.autoRegion ||
-        pendingOpen !== null
+        autoRegion !== preferences.autoRegion
       ) {
         return;
       }
       if (result) {
         signature = result.signature;
-        liveRegion = result.region;
-        monitorLiveRegion = result.region;
-        matchOrigin = 'live';
-        applyRoster(result.roster);
+        applyLiveRoster(result.roster, result.region);
       }
     } catch (error) {
       if (epoch === monitorEpoch && preferences.monitorEnabled) {
@@ -1015,8 +1280,7 @@
       ready &&
       preferences.monitorEnabled &&
       preferences.gameRoot !== null &&
-      !monitorPaused &&
-      pendingOpen === null;
+      !monitorPaused;
     if (!enabled) {
       return;
     }
@@ -1095,6 +1359,8 @@
       if (preferences.gameRoot) {
         detectedClient = await detectClient(preferences.gameRoot);
       }
+      liveFallbackRegion = normalizeWgRegion(preferences.region);
+      liveRegionSelected = preferences.regionSelected;
       ready = true;
       void loadCatalogSummary('wargaming');
       void loadCatalogSummary('lesta');
@@ -1126,18 +1392,18 @@
   <div class="screen-layer">
     {#if !ready}
       <div class="boot">{t(locale, 'app.boot')}</div>
-    {:else if screen === 'match' && roster && split}
+    {:else if view !== 'home' && currentRoster && currentSplit}
       <MatchView
         {locale}
-        {roster}
+        roster={currentRoster}
         {preferences}
-        {lookups}
-        {catalog}
-        {sort}
+        lookups={currentLookups}
+        catalog={currentCatalog}
+        sort={currentSort}
         {metric}
         {chartMode}
         {chartVisible}
-        statsRegion={effectiveRegion}
+        statsRegion={currentRegion}
         {monitorPaused}
         {failedCount}
         {loadingCount}
@@ -1157,9 +1423,9 @@
           chartVisible = !chartVisible;
         }}
         onHome={() => {
-          screen = 'home';
+          view = 'home';
         }}
-        onCloseMatch={closeMatch}
+        onCloseMatch={closeManual}
         onOpen={openFile}
         onToggleMonitor={monitorCommand}
         onRetry={retryFailed}
@@ -1178,7 +1444,7 @@
                 <span class="dot" aria-hidden="true"></span>
                 {preferences.networkEnabled
                   ? t(locale, 'home.networkState', {
-                      region: regionLabel(effectiveRegion, locale),
+                      region: regionLabel(displayRegion, locale),
                     })
                   : t(locale, 'home.offline')}
               </span>
@@ -1215,65 +1481,87 @@
         <div class="tile-grid">
           <div
             class="tile tile-monitor"
+            class:live={liveRoster !== null}
             class:running={monitorMode === 'running'}
             class:paused={monitorMode === 'paused'}
             class:off={monitorMode === 'off'}
           >
-            <button
-              class="monitor-main"
-              type="button"
-              onclick={monitorTileAction}
-              data-testid="tile-monitor"
-            >
-              <span class="monitor-title">{t(locale, 'home.monitor')}</span>
-              <span class="monitor-glyph"
-                ><Icon name={monitorPaused ? 'pause' : 'monitor'} size={96} /></span
+            {#if liveRoster}
+              <LiveTile
+                {locale}
+                roster={liveRoster}
+                lookups={liveLookups}
+                catalog={liveCatalog}
+                region={liveEffectiveRegion ??
+                  effectiveRegionFor(liveRoster.client, liveFallbackRegion, liveRegion)}
+                displayRegion={liveDisplayRegion}
+                networkEnabled={preferences.networkEnabled}
+                monitorState={monitorMode}
+                monitorEnabled={preferences.monitorEnabled}
+                {monitorPaused}
+                onEnter={() => {
+                  view = 'live';
+                }}
+                onToggleMonitor={monitorToggleAction}
+                onDirectory={() => void chooseDirectory(false)}
+              />
+            {:else}
+              <button
+                class="monitor-main"
+                type="button"
+                onclick={monitorTileAction}
+                data-testid="tile-monitor"
               >
-              <span class="monitor-copy">
-                <span class="tile-state monitor-state" data-testid="tile-state"
-                  >{monitorState}</span
+                <span class="monitor-title">{t(locale, 'home.monitor')}</span>
+                <span class="monitor-glyph"
+                  ><Icon name={monitorPaused ? 'pause' : 'monitor'} size={96} /></span
                 >
-                {#if preferences.gameRoot}
-                  <span
-                    class="monitor-client"
-                    data-testid="tile-client"
-                    data-client={monitorClient}
-                    aria-label={t(locale, 'home.detectedClient', {
-                      client: clientLabel(monitorClient),
-                    })}
-                    >{clientLabel(monitorClient)}</span
+                <span class="monitor-copy">
+                  <span class="tile-state monitor-state" data-testid="tile-state"
+                    >{monitorState}</span
                   >
-                  {#if monitorRegionShown}
-                    <span class="monitor-region" data-testid="tile-region"
-                      >{regionLabel(monitorRegionShown, locale)}</span
+                  {#if preferences.gameRoot}
+                    <span
+                      class="monitor-client"
+                      data-testid="tile-client"
+                      data-client={monitorClient}
+                      aria-label={t(locale, 'home.detectedClient', {
+                        client: clientLabel(monitorClient),
+                      })}
+                      >{clientLabel(monitorClient)}</span
+                    >
+                    {#if monitorRegionShown}
+                      <span class="monitor-region" data-testid="tile-region"
+                        >{regionLabel(monitorRegionShown, locale)}</span
+                      >
+                    {/if}
+                    <span
+                      class="monitor-path"
+                      data-testid="tile-path"
+                      title={preferences.gameRoot}
+                      aria-hidden="true">{monitorPathDisplay}</span
+                    >
+                    <span class="sr-only" data-testid="tile-path-full"
+                      >{preferences.gameRoot}</span
+                    >
+                  {:else}
+                    <span class="monitor-prompt" data-testid="tile-prompt"
+                      >{t(locale, 'home.monitorPrompt')}</span
                     >
                   {/if}
-                  <span
-                    class="monitor-path"
-                    data-testid="tile-path"
-                    title={preferences.gameRoot}
-                    aria-hidden="true">{monitorPathDisplay}</span
-                  >
-                  <span class="sr-only" data-testid="tile-path-full"
-                    >{preferences.gameRoot}</span
-                  >
-                {:else}
-                  <span class="monitor-prompt" data-testid="tile-prompt"
-                    >{t(locale, 'home.monitorPrompt')}</span
-                  >
-                {/if}
-              </span>
-            </button>
-            <button
-              class="tile-aux"
-              type="button"
-              onclick={() => void chooseDirectory(false)}
-              aria-label={t(locale, 'home.chooseDirectory')}
-              title={t(locale, 'home.chooseDirectory')}
-              data-testid="tile-directory"
-            >
-              <Icon name="folder" size={20} />
-            </button>
+                </span>
+              </button>
+              <button
+                class="tile-aux"
+                type="button"
+                onclick={() => void chooseDirectory(false)}
+                aria-label={t(locale, 'home.chooseDirectory')}
+                title={t(locale, 'home.chooseDirectory')}
+                data-testid="tile-directory"
+              >
+                <Icon name="folder" size={20} />
+              </button>
+            {/if}
           </div>
 
           <button
@@ -1311,12 +1599,12 @@
             <span class="tile-label">{t(locale, 'home.about')}</span>
           </button>
 
-          {#if roster}
+          {#if manualRoster}
             <button
               class="tile tile-resume"
               type="button"
               onclick={() => {
-                screen = 'match';
+                view = 'manual';
               }}
               data-testid="tile-resume"
             >
@@ -1326,12 +1614,12 @@
                 <span class="tile-state"
                   >{tPlural(
                     locale,
-                    roster.players.length,
+                    manualRoster.players.length,
                     'home.resumeMetaOne',
                     'home.resumeMeta',
                     {
-                      map: mapTitle(roster.mapName, locale),
-                      count: formatNumber(roster.players.length, locale),
+                      map: mapTitle(manualRoster.mapName, locale),
+                      count: formatNumber(manualRoster.players.length, locale),
                     },
                   )}</span
                 >
@@ -1348,11 +1636,11 @@
   <SettingsFlyout
     {locale}
     {preferences}
-    effectiveRegion={effectiveRegion}
-    {statsClient}
+    effectiveRegion={settingsEffectiveRegion}
+    statsClient={settingsStatsClient}
     {detectedClient}
     monitoringClient={monitorClient}
-    hasRoster={roster !== null}
+    hasRoster={settingsHasRoster}
     {catalogInfos}
     {catalogBusy}
     {catalogErrors}
@@ -1404,7 +1692,7 @@
 {#if optInOpen}
   <OptInDialog
     {locale}
-    region={effectiveRegion}
+    region={displayRegion}
     busy={networkSaving}
     error={networkError}
     onCancel={cancelNetwork}
@@ -1704,6 +1992,14 @@
     --tile-press: #d99c00;
     --tile-ink: #1a1a1a;
     --tile-focus: #1a1a1a;
+  }
+
+  .tile-monitor.live {
+    --tile: #1c2225;
+    --tile-hover: #232b2f;
+    --tile-press: #151a1d;
+    --tile-ink: #ffffff;
+    --tile-focus: #ffffff;
   }
 
   .monitor-main {

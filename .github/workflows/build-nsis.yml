@@ -6,10 +6,23 @@ on:
     tags: ["v*"]
   pull_request:
     branches: [main]
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
+      publish:
+        description: "Upload installer to Cloudflare R2 and update latest.json"
+        type: boolean
+        required: false
+        default: false
+      dry_run:
+        description: "Verify release artifacts and metadata without uploading or committing"
+        type: boolean
+        required: false
+        default: false
       notes:
-        description: "Release notes included in latest.json (when updater keys are configured)"
+        description: "Release notes included in latest.json (falls back to GitHub Release body)"
+        type: string
         required: false
         default: ""
 
@@ -19,10 +32,32 @@ permissions:
 jobs:
   build-nsis:
     runs-on: windows-latest
+    env:
+      SHOULD_PUBLISH: ${{ (github.event_name == 'release' && !github.event.release.prerelease) || (github.event_name == 'workflow_dispatch' && (inputs.publish || inputs.dry_run)) }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Validate release tag and updater secrets
+        if: env.SHOULD_PUBLISH == 'true'
+        shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          PUBKEY: ${{ vars.TAURI_SIGNING_PUBLIC_KEY || secrets.TAURI_SIGNING_PUBLIC_KEY }}
+          PRIVKEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if (-not $env:PUBKEY -or -not $env:PRIVKEY) {
+            throw "TAURI_SIGNING_PUBLIC_KEY and TAURI_SIGNING_PRIVATE_KEY are required when publishing."
+          }
+          if ($env:EVENT_NAME -eq 'release') {
+            $version = (Get-Content -Raw -LiteralPath 'src-tauri\tauri.conf.json' | ConvertFrom-Json).version
+            $expectedTag = "v$version"
+            if ($env:RELEASE_TAG -ne $expectedTag) {
+              throw "Release tag '$($env:RELEASE_TAG)' does not match tauri.conf.json version '$expectedTag'."
+            }
+          }
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
@@ -48,6 +83,7 @@ jobs:
         run: |
           pnpm check
           pnpm test
+          node --test packaging/publish-nsis.test.mjs
           pnpm build
 
       - name: Run Rust workspace tests
@@ -61,7 +97,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           PFX_BASE64: ${{ secrets.TOMATORADAR_PFX_BASE64 }}
           PFX_PASSWORD: ${{ secrets.TOMATORADAR_PFX_PASSWORD }}
-          RELEASE_NOTES: ${{ github.event.inputs.notes }}
+          RELEASE_NOTES: ${{ inputs.notes || github.event.release.body }}
         run: |
           if ($env:PFX_BASE64) {
             $pfxPath = Join-Path $env:RUNNER_TEMP "signing.pfx"
@@ -81,3 +117,43 @@ jobs:
           name: tomatoradar-nsis-x64
           path: packaging/nsis/output/*
           if-no-files-found: error
+
+  publish-nsis:
+    needs: build-nsis
+    if: (github.event_name == 'release' && !github.event.release.prerelease) || (github.event_name == 'workflow_dispatch' && (inputs.publish || inputs.dry_run))
+    runs-on: ubuntu-latest
+    concurrency:
+      group: publish-tomatoradar-nsis
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download NSIS artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tomatoradar-nsis-x64
+          path: release-artifacts
+
+      - name: Publish to R2 and OpenKorabli/metadata
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          TAURI_SIGNING_PUBLIC_KEY: ${{ vars.TAURI_SIGNING_PUBLIC_KEY || secrets.TAURI_SIGNING_PUBLIC_KEY }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID || secrets.R2_ACCOUNT_ID }}
+          R2_ENDPOINT: ${{ vars.R2_ENDPOINT || secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ vars.R2_BUCKET || secrets.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID || secrets.R2_ACCESS_KEY }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY || secrets.R2_SECRET_KEY }}
+          METADATA_TOKEN: ${{ secrets.METADATA_TOKEN }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            node packaging/publish-nsis.mjs --dir release-artifacts --dry-run
+          else
+            node packaging/publish-nsis.mjs --dir release-artifacts
+          fi

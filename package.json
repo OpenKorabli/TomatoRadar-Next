@@ -3,7 +3,7 @@
   "private": true,
   "version": "26.0.0",
   "type": "module",
-  "description": "番茄雷达 TomatoRadar desktop app",
+  "description": "番茄雷达 Tomato Radar desktop app",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

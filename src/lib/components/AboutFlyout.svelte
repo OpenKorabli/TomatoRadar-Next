@@ -129,7 +129,7 @@
       <div class="identity">
         <h3>
           {t(locale, 'app.name')}
-          {#if locale === 'zh-CN' || locale === 'zh-TW'}<span>TomatoRadar</span>{/if}
+          {#if locale === 'zh-CN' || locale === 'zh-TW'}<span>Tomato Radar</span>{/if}
         </h3>
         <p class="version" data-testid="about-version">
           {t(locale, 'about.version', { version: version ?? '—' })}

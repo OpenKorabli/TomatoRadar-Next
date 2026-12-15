@@ -1,4 +1,4 @@
-# 番茄雷达 · TomatoRadar
+# 番茄雷达 · Tomato Radar
 
 番茄雷达是一款面向 World of Warships（Wargaming）与 Мир кораблей（Lesta）的 Windows 桌面应用。它读取本地回放，显示双方阵容、公开战绩与对比图表，也可以在游戏目录中自动侦测新对局。
 

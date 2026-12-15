@@ -906,7 +906,7 @@ test('the ship name list and project license use the current wording', () => {
     assert.ok(dictionary['settings.catalog'].trim().length > 0, locale);
     assert.ok(dictionary['about.license'].includes('GNU GPL 3.0'), locale);
     assert.ok(
-      !/OpenKorabli|TomatoRadar|ApeRadar/.test(dictionary['about.license']),
+      !/OpenKorabli|Tomato\s?Radar|ApeRadar/.test(dictionary['about.license']),
       `${locale} license names only this project`,
     );
     assert.ok(

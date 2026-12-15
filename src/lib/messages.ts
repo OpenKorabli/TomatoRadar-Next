@@ -25,8 +25,8 @@ export const LANGUAGE_ENDONYMS: Record<Locale, string> = {
 };
 
 const en = {
-  'app.windowTitle': 'TomatoRadar',
-  'app.name': 'TomatoRadar',
+  'app.windowTitle': 'Tomato Radar',
+  'app.name': 'Tomato Radar',
   'app.boot': 'Loading settings…',
   'app.closeNotice': 'Dismiss notification',
   'app.versionLabel': 'Version {version}',
@@ -198,7 +198,7 @@ const en = {
   'update.error.install': 'The update could not be downloaded or installed. Try again.',
   'update.error.unconfigured': 'Update channel is not enabled',
 
-  'close.title': 'Close TomatoRadar?',
+  'close.title': 'Close Tomato Radar?',
   'close.body': 'Choose what happens when the window closes.',
   'close.exit': 'Exit application',
   'close.tray': 'Minimize to tray',
@@ -559,7 +559,7 @@ const en = {
 export type MessageKey = keyof typeof en;
 
 const zhCN: Record<MessageKey, string> = {
-  'app.windowTitle': '番茄雷达 · TomatoRadar',
+  'app.windowTitle': '番茄雷达 · Tomato Radar',
   'app.name': '番茄雷达',
   'app.boot': '正在读取设置…',
   'app.closeNotice': '关闭提示',
@@ -1064,7 +1064,7 @@ const zhCN: Record<MessageKey, string> = {
 };
 
 const zhTW: Record<MessageKey, string> = {
-  'app.windowTitle': '番茄雷達 · TomatoRadar',
+  'app.windowTitle': '番茄雷達 · Tomato Radar',
   'app.name': '番茄雷達',
   'app.boot': '正在讀取設定…',
   'app.closeNotice': '關閉提示',
@@ -1569,8 +1569,8 @@ const zhTW: Record<MessageKey, string> = {
 };
 
 const ja: Record<MessageKey, string> = {
-  'app.windowTitle': 'TomatoRadar',
-  'app.name': 'TomatoRadar',
+  'app.windowTitle': 'Tomato Radar',
+  'app.name': 'Tomato Radar',
   'app.boot': '設定を読み込み中…',
   'app.closeNotice': '通知を閉じる',
   'app.versionLabel': 'バージョン {version}',
@@ -1738,7 +1738,7 @@ const ja: Record<MessageKey, string> = {
   'update.error.install': '更新をダウンロードまたはインストールできませんでした。再試行してください。',
   'update.error.unconfigured': '更新チャネルは有効になっていません',
 
-  'close.title': 'TomatoRadar を閉じますか？',
+  'close.title': 'Tomato Radar を閉じますか？',
   'close.body': 'ウィンドウを閉じたときの動作を選択してください。',
   'close.exit': 'アプリを終了',
   'close.tray': 'トレイに最小化',
@@ -2083,8 +2083,8 @@ const ja: Record<MessageKey, string> = {
 };
 
 const de: Record<MessageKey, string> = {
-  'app.windowTitle': 'TomatoRadar',
-  'app.name': 'TomatoRadar',
+  'app.windowTitle': 'Tomato Radar',
+  'app.name': 'Tomato Radar',
   'app.boot': 'Einstellungen werden geladen…',
   'app.closeNotice': 'Hinweis schließen',
   'app.versionLabel': 'Version {version}',
@@ -2252,7 +2252,7 @@ const de: Record<MessageKey, string> = {
   'update.error.install': 'Die Aktualisierung konnte nicht heruntergeladen oder installiert werden. Versuche es erneut.',
   'update.error.unconfigured': 'Update-Kanal ist nicht aktiviert',
 
-  'close.title': 'TomatoRadar schließen?',
+  'close.title': 'Tomato Radar schließen?',
   'close.body': 'Wähle, was beim Schließen des Fensters passiert.',
   'close.exit': 'Anwendung beenden',
   'close.tray': 'In den Tray minimieren',
@@ -2604,8 +2604,8 @@ const de: Record<MessageKey, string> = {
 };
 
 const es: Record<MessageKey, string> = {
-  'app.windowTitle': 'TomatoRadar',
-  'app.name': 'TomatoRadar',
+  'app.windowTitle': 'Tomato Radar',
+  'app.name': 'Tomato Radar',
   'app.boot': 'Cargando ajustes…',
   'app.closeNotice': 'Cerrar aviso',
   'app.versionLabel': 'Versión {version}',
@@ -2773,7 +2773,7 @@ const es: Record<MessageKey, string> = {
   'update.error.install': 'No se pudo descargar o instalar la actualización. Inténtalo de nuevo.',
   'update.error.unconfigured': 'El canal de actualizaciones no está activado',
 
-  'close.title': '¿Cerrar TomatoRadar?',
+  'close.title': '¿Cerrar Tomato Radar?',
   'close.body': 'Elige qué ocurre al cerrar la ventana.',
   'close.exit': 'Salir de la aplicación',
   'close.tray': 'Minimizar a la bandeja',
@@ -3132,8 +3132,8 @@ const es: Record<MessageKey, string> = {
 };
 
 const ru: Record<MessageKey, string> = {
-  'app.windowTitle': 'TomatoRadar',
-  'app.name': 'TomatoRadar',
+  'app.windowTitle': 'Tomato Radar',
+  'app.name': 'Tomato Radar',
   'app.boot': 'Загрузка настроек…',
   'app.closeNotice': 'Закрыть уведомление',
   'app.versionLabel': 'Версия {version}',
@@ -3302,7 +3302,7 @@ const ru: Record<MessageKey, string> = {
   'update.error.install': 'Не удалось скачать или установить обновление. Повторите попытку.',
   'update.error.unconfigured': 'Канал обновлений не включён',
 
-  'close.title': 'Закрыть TomatoRadar?',
+  'close.title': 'Закрыть Tomato Radar?',
   'close.body': 'Выберите, что делать при закрытии окна.',
   'close.exit': 'Выйти из приложения',
   'close.tray': 'Свернуть в трей',

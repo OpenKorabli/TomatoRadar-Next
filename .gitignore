@@ -13,3 +13,6 @@ dist/
 tempArenaInfo.json
 *.log
 *.tsbuildinfo
+/packaging/msix/staging/
+/packaging/msix/staging-verify/
+/packaging/msix/output/

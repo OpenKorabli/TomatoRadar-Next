@@ -145,7 +145,7 @@ fn supported_prefix(value: &str) -> Option<&'static str> {
 pub fn labels(locale: &str) -> TrayLabels {
     match normalize_locale(Some(locale)) {
         "zh-TW" => TrayLabels {
-            tooltip: "番茄雷達 · TomatoRadar",
+            tooltip: "番茄雷達 · Tomato Radar",
             open_app: "開啟應用",
             enable_monitor: "開啟自動監控",
             disable_monitor: "關閉自動監控",
@@ -153,7 +153,7 @@ pub fn labels(locale: &str) -> TrayLabels {
             quit: "結束應用",
         },
         "en" => TrayLabels {
-            tooltip: "TomatoRadar",
+            tooltip: "Tomato Radar",
             open_app: "Open application",
             enable_monitor: "Enable automatic monitoring",
             disable_monitor: "Disable automatic monitoring",
@@ -161,7 +161,7 @@ pub fn labels(locale: &str) -> TrayLabels {
             quit: "Exit application",
         },
         "ja" => TrayLabels {
-            tooltip: "TomatoRadar",
+            tooltip: "Tomato Radar",
             open_app: "アプリを開く",
             enable_monitor: "自動監視を有効にする",
             disable_monitor: "自動監視を無効にする",
@@ -169,7 +169,7 @@ pub fn labels(locale: &str) -> TrayLabels {
             quit: "アプリを終了",
         },
         "de" => TrayLabels {
-            tooltip: "TomatoRadar",
+            tooltip: "Tomato Radar",
             open_app: "Anwendung öffnen",
             enable_monitor: "Automatische Überwachung aktivieren",
             disable_monitor: "Automatische Überwachung deaktivieren",
@@ -177,7 +177,7 @@ pub fn labels(locale: &str) -> TrayLabels {
             quit: "Anwendung beenden",
         },
         "es" => TrayLabels {
-            tooltip: "TomatoRadar",
+            tooltip: "Tomato Radar",
             open_app: "Abrir aplicación",
             enable_monitor: "Activar monitoreo automático",
             disable_monitor: "Desactivar monitoreo automático",
@@ -185,7 +185,7 @@ pub fn labels(locale: &str) -> TrayLabels {
             quit: "Salir de la aplicación",
         },
         "ru" => TrayLabels {
-            tooltip: "TomatoRadar",
+            tooltip: "Tomato Radar",
             open_app: "Открыть приложение",
             enable_monitor: "Включить автоматическое отслеживание",
             disable_monitor: "Отключить автоматическое отслеживание",
@@ -193,7 +193,7 @@ pub fn labels(locale: &str) -> TrayLabels {
             quit: "Выйти из приложения",
         },
         _ => TrayLabels {
-            tooltip: "番茄雷达 · TomatoRadar",
+            tooltip: "番茄雷达 · Tomato Radar",
             open_app: "打开应用",
             enable_monitor: "开启自动监控",
             disable_monitor: "关闭自动监控",
@@ -540,9 +540,9 @@ mod tests {
         assert_eq!(labels("de").open_replay, "Replay öffnen");
         assert_eq!(labels("es").open_app, "Abrir aplicación");
         assert_eq!(labels("ru").quit, "Выйти из приложения");
-        assert_eq!(labels("zh-CN").tooltip, "番茄雷达 · TomatoRadar");
-        assert_eq!(labels("zh-TW").tooltip, "番茄雷達 · TomatoRadar");
-        assert_eq!(labels("en").tooltip, "TomatoRadar");
+        assert_eq!(labels("zh-CN").tooltip, "番茄雷达 · Tomato Radar");
+        assert_eq!(labels("zh-TW").tooltip, "番茄雷達 · Tomato Radar");
+        assert_eq!(labels("en").tooltip, "Tomato Radar");
     }
 
     #[test]

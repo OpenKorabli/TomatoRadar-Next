@@ -148,7 +148,10 @@ if ($LASTEXITCODE) { exit $LASTEXITCODE }
 '@
         [IO.File]::WriteAllText($signWrapper, $wrapperScript, [Text.UTF8Encoding]::new($false))
         $bundleOverlay.windows = @{
-            signCommand = "powershell -NoProfile -ExecutionPolicy Bypass -File `"$signWrapper`" `"%1`""
+            signCommand = @{
+                cmd = 'powershell'
+                args = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $signWrapper, '%1')
+            }
         }
     }
 

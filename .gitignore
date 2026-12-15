@@ -16,3 +16,4 @@ tempArenaInfo.json
 /packaging/msix/staging/
 /packaging/msix/staging-verify/
 /packaging/msix/output/
+/packaging/nsis/output/

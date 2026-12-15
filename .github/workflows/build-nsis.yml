@@ -1,0 +1,83 @@
+name: Build NSIS
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: "Release notes included in latest.json (when updater keys are configured)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build-nsis:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run frontend checks, tests, and build
+        run: |
+          pnpm check
+          pnpm test
+          pnpm build
+
+      - name: Run Rust workspace tests
+        run: cargo test --workspace --locked
+
+      - name: Build NSIS installer
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PUBLIC_KEY: ${{ vars.TAURI_SIGNING_PUBLIC_KEY || secrets.TAURI_SIGNING_PUBLIC_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          PFX_BASE64: ${{ secrets.TOMATORADAR_PFX_BASE64 }}
+          PFX_PASSWORD: ${{ secrets.TOMATORADAR_PFX_PASSWORD }}
+          RELEASE_NOTES: ${{ github.event.inputs.notes }}
+        run: |
+          if ($env:PFX_BASE64) {
+            $pfxPath = Join-Path $env:RUNNER_TEMP "signing.pfx"
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:PFX_BASE64))
+            try {
+              .\packaging\build-nsis.ps1 -SignAuthenticode -PfxPath $pfxPath -PfxPassword $env:PFX_PASSWORD -Notes $env:RELEASE_NOTES
+            } finally {
+              Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
+            }
+          } else {
+            .\packaging\build-nsis.ps1 -Notes $env:RELEASE_NOTES
+          }
+
+      - name: Upload NSIS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tomatoradar-nsis-x64
+          path: packaging/nsis/output/*
+          if-no-files-found: error

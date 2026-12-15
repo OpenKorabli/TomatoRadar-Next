@@ -51,6 +51,10 @@ fn main() {
         }
     );
     println!("players: {}", roster.players.len());
+    println!(
+        "tagged: {}",
+        roster.players.iter().filter(|p| p.clan.is_some()).count()
+    );
 
     for (label, relation) in [
         ("self", Relation::SelfPlayer),

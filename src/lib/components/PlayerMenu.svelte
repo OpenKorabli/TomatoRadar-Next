@@ -1,7 +1,13 @@
 <script lang="ts">
+  import ClanTag from './ClanTag.svelte';
   import { innerHeight, innerWidth } from 'svelte/reactivity/window';
-  import type { Client, ProfileSite, Region } from '../api';
-  import { shipClassLabel, tierLabel } from '../format';
+  import type { Client, GameTextResponse, ProfileSite, Region } from '../api';
+  import {
+    gameClassLabel,
+    gamePlayerLabel,
+    gameShipLabel,
+  } from '../game-text';
+  import { tierLabel } from '../format';
   import { t, type Locale, type MessageKey } from '../i18n';
   import {
     placeFloating,
@@ -9,11 +15,12 @@
     profileSites,
     type AnchorRect,
   } from '../profile';
-  import { shipNameFor } from '../ship-names';
   import type { Row } from '../stats';
 
   let {
     locale,
+    gameLocale,
+    gameText,
     row,
     client,
     region,
@@ -23,6 +30,8 @@
     onSite,
   }: {
     locale: Locale;
+    gameLocale: Locale;
+    gameText: GameTextResponse;
     row: Row;
     client: Client;
     region: Region;
@@ -46,13 +55,13 @@
   const accountId = $derived(profileAccountId(row));
   const sites = $derived(profileSites(client, region));
   const shipName = $derived(
-    shipNameFor(row.ship, locale) ??
+    gameShipLabel(gameText, row.ship, row.player.shipId, gameLocale) ??
       row.player.shipId ??
       t(locale, 'match.unknownShip'),
   );
   const shipMeta = $derived(
     row.ship
-      ? `${shipClassLabel(locale, row.ship.class)} · ${tierLabel(locale, row.ship.tier)}`
+      ? `${gameClassLabel(gameText, gameLocale, row.ship.class)} · ${tierLabel(locale, row.ship.tier)}`
       : '',
   );
 
@@ -68,6 +77,8 @@
     const node = element;
     void row;
     void locale;
+    void gameLocale;
+    void gameText;
     void anchor;
     if (!node) {
       return;
@@ -137,11 +148,13 @@
 </script>
 
 <div
-  class="menu"
+  class="menu metro-dialog"
   class:placed={position !== null}
   data-testid="player-menu"
   role="menu"
-  aria-label={t(locale, 'profile.menuAria', { name: row.player.name })}
+  aria-label={t(locale, 'profile.menuAria', {
+    name: gamePlayerLabel(gameText, row.player.name, row.bot),
+  })}
   style:left="{position?.left ?? 0}px"
   style:top="{position?.top ?? 0}px"
   bind:this={element}
@@ -150,10 +163,12 @@
   tabindex="-1"
 >
   <div class="head">
-    <span class="menu-name" data-testid="menu-name">{row.player.name}</span>
+    <span class="menu-name" data-testid="menu-name"
+      ><ClanTag {row} />{gamePlayerLabel(gameText, row.player.name, row.bot)}</span
+    >
     <button
       type="button"
-      class="close"
+      class="close metro-icon-button metro-compact"
       aria-label={t(locale, 'profile.closeMenu')}
       data-testid="menu-close"
       onclick={() => onClose(false)}
@@ -176,7 +191,7 @@
       <button
         type="button"
         role="menuitem"
-        class="item"
+        class="item metro-button metro-compact"
         data-testid="menu-site-{site}"
         disabled={accountId === null}
         onclick={() => onSite(site)}
@@ -194,11 +209,7 @@
     flex-direction: column;
     width: 248px;
     max-width: calc(100vw - 12px);
-    padding: 3px 0 4px;
-    border: 1px solid var(--border-strong);
-    background: var(--surface-raised);
-    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4);
-    color: var(--text);
+    padding: 4px;
     opacity: 0;
   }
 
@@ -210,7 +221,7 @@
     display: flex;
     align-items: flex-start;
     gap: 6px;
-    padding: 4px 4px 3px 9px;
+    padding: 4px 4px 3px 8px;
   }
 
   .menu-name {
@@ -218,32 +229,8 @@
     min-width: 0;
     overflow-wrap: anywhere;
     font-family: 'Segoe UI Semibold', 'Microsoft YaHei UI', sans-serif;
-    font-size: 12px;
+    font-size: 13px;
     line-height: 1.3;
-  }
-
-  .close {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 20px;
-    height: 20px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--text-muted);
-    font-size: 14px;
-    line-height: 1;
-  }
-
-  .close:hover {
-    background: var(--surface-hover);
-    color: var(--text);
-  }
-
-  .close:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: -2px;
   }
 
   .ship {
@@ -251,10 +238,10 @@
     align-items: baseline;
     gap: 5px;
     min-width: 0;
-    padding: 0 9px 5px;
+    padding: 0 8px 5px;
     border-bottom: 1px solid var(--border-subtle);
     color: var(--text-secondary);
-    font-size: 10px;
+    font-size: 11.5px;
   }
 
   .ship-name {
@@ -266,47 +253,27 @@
   .ship-meta {
     flex: none;
     color: var(--text-muted);
-    font-size: 9px;
+    font-size: 11.5px;
     white-space: nowrap;
   }
 
   .note {
-    margin: 5px 9px 2px;
+    margin: 5px 8px 2px;
     color: var(--text-muted);
-    font-size: 9.5px;
-    line-height: 1.35;
+    font-size: 11.5px;
+    line-height: 1.4;
   }
 
   .items {
     display: flex;
     flex-direction: column;
-    padding-top: 3px;
+    gap: 2px;
+    padding-top: 4px;
   }
 
-  .item {
-    min-height: 26px;
-    padding: 0 9px;
-    border: 0;
-    background: transparent;
-    color: var(--text);
-    font-family: inherit;
-    font-size: 11px;
+  .items .item {
+    justify-content: flex-start;
     text-align: left;
-    white-space: nowrap;
-  }
-
-  .item:hover:not(:disabled) {
-    background: var(--selected-bg);
-    color: var(--selected-text);
-  }
-
-  .item:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: -2px;
-  }
-
-  .item:disabled {
-    color: var(--text-faint);
-    cursor: default;
+    line-height: 1.3;
   }
 </style>

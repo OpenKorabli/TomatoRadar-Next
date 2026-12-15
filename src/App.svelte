@@ -1,22 +1,31 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import {
+    autoUpdateGameText,
     DEFAULT_PREFERENCES,
     checkUpdate,
+    downloadGameText,
     errorMessage,
+    gameTextStatus,
+    hideMainWindow,
     inspectGameDirectory,
     installUpdate,
     loadPreferences,
     normalizeNetworkPreference,
     openReplay,
-    pickDirectory,
     pickReplayFile,
     playerStats,
     pollLive,
+    quitApplication,
     savePreferences,
+    showMainWindow,
+    storeManagedUpdates,
+    syncTray,
     type CatalogInfo,
     type CatalogNotice,
     type Client,
+    type CloseBehavior,
+    type GameTextResponse,
     type Language,
     type Preferences,
     type Region,
@@ -29,15 +38,24 @@
   import {
     clientLabel,
     formatNumber,
-    mapTitle,
     regionLabel,
     truncatePath,
   } from './lib/format';
   import {
+    buildGameTextRequest,
+    clearGameTextCache,
+    emptyGameText,
+    gameMapLabel,
+    loadGameText,
+  } from './lib/game-text';
+  import {
     normalizeLanguagePreference,
+    resolveGameLanguage,
     resolveLanguage,
+    LANGUAGE_ENDONYMS,
     t,
     tPlural,
+    type Locale,
   } from './lib/i18n';
   import { localizeError, type ErrorCategory } from './lib/errors';
   import { isBotPlayer, lookupKey, sameBattle, splitTeams } from './lib/match';
@@ -55,6 +73,10 @@
     DEFAULT_SHIP_STABLE,
     normalizeAutoCheckPreference,
     normalizeCatalogUpdatesPreference,
+    normalizeCloseBehaviorPreference,
+    normalizeGameTextAutoUpdatePreference,
+    normalizeGameTextPromptDismissedPreference,
+    normalizePreferGameShipNamesPreference,
     normalizeRegionSelectedPreference,
     normalizeStableBattles,
   } from './lib/preferences';
@@ -62,8 +84,22 @@
     StatsScheduler,
     type ScheduledTask,
   } from './lib/stats-scheduler';
-  import type { Lookup, MetricSet, SortKey, SortState } from './lib/stats';
-  import { applicationVersion, setWindowTitle } from './lib/desktop';
+  import {
+    nextSortState,
+    type Lookup,
+    type MetricSet,
+    type SortKey,
+    type SortState,
+  } from './lib/stats';
+  import { isGameTextAvailable } from './lib/game-text-manager';
+  import type { TransferProgress } from './lib/progress';
+  import {
+    applicationVersion,
+    listenDesktop,
+    setWindowTitle,
+    type ClosePromptPayload,
+  } from './lib/desktop';
+  import { openFeedback } from './lib/feedback';
   import {
     INITIAL_UPDATE_VIEW,
     canCheckUpdate,
@@ -72,6 +108,11 @@
     type UpdateView,
   } from './lib/update';
   import AboutFlyout from './lib/components/AboutFlyout.svelte';
+  import CloseDialog from './lib/components/CloseDialog.svelte';
+  import DirectoryDialog from './lib/components/DirectoryDialog.svelte';
+  import GameTextManager from './lib/components/GameTextManager.svelte';
+  import GameTextPromptDialog from './lib/components/GameTextPromptDialog.svelte';
+  import ProgressBar from './lib/components/ProgressBar.svelte';
   import Icon from './lib/components/Icon.svelte';
   import LiveTile from './lib/components/LiveTile.svelte';
   import MatchView from './lib/components/MatchView.svelte';
@@ -90,6 +131,7 @@
   let liveSort = $state<SortState>({ key: 'default', direction: 'desc' });
   let liveCatalog = $state<Record<string, ShipInfo>>({});
   let liveCatalogClient = $state<Client | null>(null);
+  let liveGameText = $state<GameTextResponse>(emptyGameText());
   let liveStatsRegion = $state<Region | null>(null);
   // The manual session owns the replay the user opened. Polls and live region
   // detection never overwrite it.
@@ -98,6 +140,7 @@
   let manualSort = $state<SortState>({ key: 'default', direction: 'desc' });
   let manualCatalog = $state<Record<string, ShipInfo>>({});
   let manualCatalogClient = $state<Client | null>(null);
+  let manualGameText = $state<GameTextResponse>(emptyGameText());
   let manualRegion = $state<Region | null>(null);
   let signature = $state<string | null>(null);
   let metric = $state<MetricSet>('account');
@@ -118,12 +161,23 @@
   let settingsOpen = $state(false);
   let aboutOpen = $state(false);
   let optInOpen = $state(false);
+  let gameTextManagerOpen = $state(false);
+  let gameTextPromptOpen = $state(false);
+  let gameTextPromptBusy = $state(false);
+  let gameTextPromptError = $state('');
+  let gameTextPromptProgress = $state<TransferProgress | null>(null);
+  let gameTextPromptTarget = $state<{
+    client: Client;
+    language: Locale;
+  } | null>(null);
+  let gameTextAutoProgress = $state<TransferProgress | null>(null);
   let appVersion = $state<string | null>(null);
   let networkSaving = $state(false);
   let catalogInfos = $state<Partial<Record<Client, CatalogInfo>>>({});
   let catalogBusy = $state<Partial<Record<Client, boolean>>>({});
   let catalogErrors = $state<Partial<Record<Client, string>>>({});
   let catalogNotices = $state<Partial<Record<Client, CatalogNotice>>>({});
+  let catalogProgress = $state<Partial<Record<Client, TransferProgress>>>({});
   let systemLanguages = $state<string[]>([]);
   let errorState = $state<{ error: unknown; fallback: ErrorCategory } | null>(null);
   let networkErrorState = $state<{
@@ -131,19 +185,36 @@
     fallback: ErrorCategory;
   } | null>(null);
   let updateView = $state<UpdateView>({ ...INITIAL_UPDATE_VIEW });
+  let updateProgress = $state<TransferProgress | null>(null);
 
   let errorTimer: number | undefined;
   let monitorEpoch = $state(0);
   let directoryRequest = 0;
+  let directoryDialog = $state<{ start: boolean } | null>(null);
+  let directoryReturnFocus: HTMLElement | null = null;
   let pollBusy = false;
+  let lastPollStartedAt = 0;
   let catalogRequest: Partial<Record<Client, number>> = {};
+  let liveGameTextKey = '';
+  let manualGameTextKey = '';
+  let liveGameTextToken = 0;
+  let manualGameTextToken = 0;
+  let storeManaged = $state<boolean | null>(null);
   let updateCheckInFlight = false;
   let updateInstallInFlight = false;
   let autoUpdateCheckStarted = false;
   let settingsReturnFocus: HTMLElement | null = null;
   let aboutReturnFocus: HTMLElement | null = null;
+  let gameTextReturnFocus: HTMLElement | null = null;
+  let closePrompt = $state<{ trayAvailable: boolean } | null>(null);
+  let closePromptBusy = $state(false);
+  let closePromptError = $state('');
+  let closePromptReturnFocus: HTMLElement | null = null;
 
   const locale = $derived(resolveLanguage(preferences.language, systemLanguages));
+  const gameLocale = $derived(
+    resolveGameLanguage(preferences.gameLanguage, locale),
+  );
   const errorText = $derived(
     errorState
       ? localizeError(locale, errorState.error, errorState.fallback)
@@ -400,6 +471,58 @@
     }
   }
 
+  function clearSessionGameText(kind: 'live' | 'manual') {
+    if (kind === 'live') {
+      liveGameTextKey = '';
+      liveGameTextToken += 1;
+      liveGameText = emptyGameText();
+    } else {
+      manualGameTextKey = '';
+      manualGameTextToken += 1;
+      manualGameText = emptyGameText();
+    }
+  }
+
+  /**
+   * Refreshes only the game text for one session. A language or game-root
+   * change reaches this path without touching the statistics scheduler.
+   */
+  function refreshGameText(
+    kind: 'live' | 'manual',
+    roster: Roster,
+    catalog: Record<string, ShipInfo>,
+  ) {
+    const request = buildGameTextRequest(
+      roster,
+      gameLocale,
+      preferences.gameRoot,
+      preferences.preferGameShipNames,
+      catalog,
+    );
+    const key = JSON.stringify(request);
+    const currentKey = kind === 'live' ? liveGameTextKey : manualGameTextKey;
+    if (key === currentKey) {
+      return;
+    }
+    if (kind === 'live') {
+      liveGameTextKey = key;
+      const token = (liveGameTextToken += 1);
+      void loadGameText(request).then((text) => {
+        if (token === liveGameTextToken && liveGameTextKey === key) {
+          liveGameText = text;
+        }
+      });
+    } else {
+      manualGameTextKey = key;
+      const token = (manualGameTextToken += 1);
+      void loadGameText(request).then((text) => {
+        if (token === manualGameTextToken && manualGameTextKey === key) {
+          manualGameText = text;
+        }
+      });
+    }
+  }
+
   /**
    * A live poll only ever changes the live session. Growth of the same battle
    * keeps the sort and lookups; a new battle or a changed region resets them.
@@ -649,12 +772,28 @@
     }
   }
 
-  async function chooseDirectory(enableMonitor: boolean) {
+  function chooseDirectory(start: boolean) {
+    if (!ready || directoryDialog) return;
+    directoryRequest += 1;
+    directoryReturnFocus = rememberFocus();
+    directoryDialog = { start };
+  }
+
+  function closeDirectories() {
+    directoryDialog = null;
+    void restoreFocus(directoryReturnFocus);
+    directoryReturnFocus = null;
+  }
+
+  async function applyDirectories(path: string | null, saved: string[]) {
+    const enableMonitor = directoryDialog?.start;
+    closeDirectories();
+    if (!path) {
+      preferences.savedGameRoots = saved;
+      clearDirectory();
+      return;
+    }
     try {
-      const path = await pickDirectory(locale);
-      if (!path) {
-        return;
-      }
       const request = directoryRequest + 1;
       directoryRequest = request;
       const previousRoot = preferences.gameRoot;
@@ -666,6 +805,8 @@
       const nextClient = monitoringClientFor(detected, preferences.client);
       const sourceChanged =
         path !== previousRoot || nextClient !== previousClient;
+      preferences.savedGameRoots = saved;
+      if (sourceChanged) clearGameTextCache();
       preferences.gameRoot = path;
       detectedClient = detected;
       if (sourceChanged) {
@@ -681,6 +822,9 @@
         }
       }
       await persist();
+      if (detected && sourceChanged) {
+        void maybePromptGameTextDownload(detected);
+      }
     } catch (error) {
       setError(error, 'pickerDirectory');
     }
@@ -702,6 +846,7 @@
       preferences.gameRoot !== null ||
       detectedClient !== null ||
       liveRoster !== null;
+    clearGameTextCache();
     preferences.gameRoot = null;
     preferences.monitorEnabled = false;
     monitorPaused = false;
@@ -714,7 +859,7 @@
 
   function enableMonitor() {
     if (!preferences.gameRoot) {
-      void chooseDirectory(true);
+      chooseDirectory(true);
       return;
     }
     preferences.monitorEnabled = true;
@@ -809,6 +954,14 @@
       return;
     }
     preferences.language = language;
+    void persist();
+  }
+
+  function selectGameLanguage(language: Language) {
+    if (preferences.gameLanguage === language) {
+      return;
+    }
+    preferences.gameLanguage = language;
     void persist();
   }
 
@@ -958,7 +1111,7 @@
   }
 
   async function checkForUpdates() {
-    if (updateCheckInFlight || updateInstallInFlight) {
+    if (storeManaged !== false || updateCheckInFlight || updateInstallInFlight) {
       return;
     }
     if (!canCheckUpdate(updateView)) {
@@ -1010,6 +1163,7 @@
 
   async function installOfferedUpdate() {
     if (
+      storeManaged !== false ||
       !ready ||
       updateInstallInFlight ||
       updateCheckInFlight ||
@@ -1021,8 +1175,22 @@
     const version = updateView.version;
     updateInstallInFlight = true;
     updateView = { ...updateView, installing: true, error: null };
+    updateProgress = null;
+    let active = true;
     try {
-      await installUpdate(version);
+      await installUpdate(version, (event) => {
+        if (!active || event.kind !== 'appUpdate') {
+          return;
+        }
+        if (event.state === 'running') {
+          updateProgress = event;
+        } else {
+          active = false;
+          updateProgress = null;
+        }
+      });
+      active = false;
+      updateProgress = null;
       updateView = {
         ...updateView,
         phase: 'current',
@@ -1039,6 +1207,8 @@
         error: { kind: 'install', code: updateFailureCode(error) },
       };
     } finally {
+      active = false;
+      updateProgress = null;
       updateInstallInFlight = false;
     }
   }
@@ -1048,21 +1218,151 @@
     void persist();
   }
 
+  function selectCloseBehavior(behavior: CloseBehavior) {
+    if (preferences.closeBehavior === behavior) {
+      return;
+    }
+    preferences.closeBehavior = behavior;
+    void persist();
+  }
+
+  function handleCloseRequested(payload: ClosePromptPayload | undefined) {
+    // Duplicate close requests never stack prompts or replace an open one.
+    if (closePrompt) {
+      return;
+    }
+    closePromptReturnFocus = rememberFocus();
+    closePromptBusy = false;
+    closePromptError = '';
+    closePrompt = { trayAvailable: payload?.trayAvailable !== false };
+  }
+
+  function cancelClosePrompt() {
+    if (closePromptBusy) {
+      return;
+    }
+    closePrompt = null;
+    closePromptError = '';
+    const target = closePromptReturnFocus;
+    closePromptReturnFocus = null;
+    void restoreFocus(target);
+  }
+
+  async function chooseCloseAction(action: 'exit' | 'tray', remember: boolean) {
+    if (!closePrompt || closePromptBusy) {
+      return;
+    }
+    closePromptBusy = true;
+    closePromptError = '';
+    try {
+      if (remember) {
+        const candidate: Preferences = {
+          ...$state.snapshot(preferences),
+          closeBehavior: action,
+        };
+        try {
+          await savePreferences(candidate);
+          preferences.closeBehavior = action;
+        } catch {
+          closePromptError = t(locale, 'close.saveError');
+          return;
+        }
+      }
+      if (action === 'tray') {
+        if (!closePrompt.trayAvailable) {
+          closePromptError = t(locale, 'close.trayUnavailable');
+          return;
+        }
+        try {
+          await hideMainWindow();
+        } catch (error) {
+          if (errorMessage(error) === 'tray-unavailable') {
+            closePrompt = { ...closePrompt, trayAvailable: false };
+            closePromptError = t(locale, 'close.trayUnavailable');
+          } else {
+            closePromptError = t(locale, 'close.hideError');
+          }
+          return;
+        }
+        closePrompt = null;
+        closePromptError = '';
+        closePromptReturnFocus = null;
+        return;
+      }
+      try {
+        await quitApplication();
+      } catch {
+        closePromptError = t(locale, 'close.quitError');
+        return;
+      }
+      closePrompt = null;
+      closePromptError = '';
+      closePromptReturnFocus = null;
+    } finally {
+      closePromptBusy = false;
+    }
+  }
+
+  async function trayToggleMonitor() {
+    if (!ready) {
+      return;
+    }
+    if (!preferences.gameRoot) {
+      // Show the shared directory list even when launched from the tray.
+      try {
+        await showMainWindow();
+      } catch {
+        // The native tray already restores the window on its own click.
+      }
+      chooseDirectory(true);
+      return;
+    }
+    if (!preferences.monitorEnabled) {
+      enableMonitor();
+      return;
+    }
+    if (monitorPaused) {
+      resumeMonitor();
+      return;
+    }
+    disableMonitor();
+  }
+
+  async function trayOpenReplay() {
+    try {
+      await showMainWindow();
+    } catch {
+      // The native side already restored the window before emitting this.
+    }
+    if (!ready) {
+      return;
+    }
+    await openFile();
+  }
+
+  function handleMonitorTick() {
+    if (
+      !ready ||
+      pollBusy ||
+      !preferences.monitorEnabled ||
+      monitorPaused ||
+      preferences.gameRoot === null
+    ) {
+      return;
+    }
+    void runPoll(
+      preferences.gameRoot,
+      monitorClient,
+      preferences.autoRegion,
+      monitorEpoch,
+      'tick',
+    );
+  }
+
   function handleSort(key: SortKey) {
     const kind = view === 'manual' ? 'manual' : 'live';
     const current = kind === 'manual' ? manualSort : liveSort;
-    let next: SortState;
-    if (current.key === key) {
-      next = {
-        key,
-        direction: current.direction === 'asc' ? 'desc' : 'asc',
-      };
-    } else {
-      next = {
-        key,
-        direction: key === 'player' || key === 'ship' ? 'asc' : 'desc',
-      };
-    }
+    const next = nextSortState(current, key);
     if (kind === 'manual') {
       manualSort = next;
     } else {
@@ -1120,6 +1420,168 @@
     void persist();
   }
 
+  function togglePreferGameShipNames() {
+    preferences.preferGameShipNames = !preferences.preferGameShipNames;
+    void persist();
+  }
+
+  /**
+   * Refreshes game text after a managed file changed. Only the text lookup is
+   * repeated for active rosters; statistics, sorting and session identity stay
+   * untouched.
+   */
+  function reloadGameTextAfterChange() {
+    clearGameTextCache();
+    if (liveRoster) {
+      liveGameTextKey = '';
+      refreshGameText('live', liveRoster, liveCatalog);
+    }
+    if (manualRoster) {
+      manualGameTextKey = '';
+      refreshGameText('manual', manualRoster, manualCatalog);
+    }
+  }
+
+  function toggleGameTextAutoUpdate() {
+    preferences.gameTextAutoUpdate = !preferences.gameTextAutoUpdate;
+    void persist();
+  }
+
+  function openGameTextManager() {
+    gameTextReturnFocus = rememberFocus();
+    gameTextManagerOpen = true;
+  }
+
+  async function closeGameTextManager() {
+    gameTextManagerOpen = false;
+    const target = gameTextReturnFocus;
+    gameTextReturnFocus = null;
+    await restoreFocus(target);
+  }
+
+  function rawErrorCode(error: unknown): string {
+    if (typeof error === 'string') {
+      return error;
+    }
+    return error instanceof Error ? error.message : '';
+  }
+
+  function closeGameTextPrompt() {
+    if (gameTextPromptBusy) {
+      return;
+    }
+    gameTextPromptOpen = false;
+    gameTextPromptTarget = null;
+    gameTextPromptError = '';
+  }
+
+  function dismissGameTextPromptForever() {
+    if (gameTextPromptBusy) {
+      return;
+    }
+    preferences.gameTextPromptDismissed = true;
+    void persist();
+    gameTextPromptOpen = false;
+    gameTextPromptTarget = null;
+    gameTextPromptError = '';
+  }
+
+  async function downloadPromptGameText() {
+    const target = gameTextPromptTarget;
+    if (!target || gameTextPromptBusy) {
+      return;
+    }
+    gameTextPromptBusy = true;
+    gameTextPromptError = '';
+    gameTextPromptProgress = null;
+    let active = true;
+    try {
+      const outcome = await downloadGameText(
+        target.client,
+        target.language,
+        'auto',
+        (event) => {
+          if (
+            !active ||
+            event.kind !== 'gameText' ||
+            event.scope !== `game-text:${target.client}:${target.language}`
+          ) {
+            return;
+          }
+          if (event.state === 'running') {
+            gameTextPromptProgress = event;
+          } else {
+            gameTextPromptProgress = null;
+          }
+        },
+      );
+      if (outcome.updated) {
+        reloadGameTextAfterChange();
+      }
+      gameTextPromptOpen = false;
+      gameTextPromptTarget = null;
+    } catch (error) {
+      gameTextPromptError = rawErrorCode(error);
+    } finally {
+      active = false;
+      gameTextPromptProgress = null;
+      gameTextPromptBusy = false;
+    }
+  }
+
+  /**
+   * Asks once after a directory selection succeeds and the detected client's
+   * selected game language has no local or managed full MO. Ordinary startup,
+   * failed detection and already available languages never open this prompt.
+   */
+  async function maybePromptGameTextDownload(client: Client) {
+    if (preferences.gameTextPromptDismissed) {
+      return;
+    }
+    try {
+      const overview = await gameTextStatus();
+      const language = gameLocale;
+      const status = overview.clients
+        .find((entry) => entry.client === client)
+        ?.languages.find((entry) => entry.language === language);
+      if (!status || isGameTextAvailable(status)) {
+        return;
+      }
+      gameTextPromptTarget = { client, language };
+      gameTextPromptError = '';
+      gameTextPromptOpen = true;
+    } catch {
+      // A failed status read never starts a download and never blocks the
+      // directory selection.
+    }
+  }
+
+  async function runGameTextAutoUpdate() {
+    let active = true;
+    gameTextAutoProgress = null;
+    try {
+      const summary = await autoUpdateGameText((event) => {
+        if (!active || event.kind !== 'gameText') {
+          return;
+        }
+        if (event.state === 'running') {
+          gameTextAutoProgress = event;
+        } else if (gameTextAutoProgress?.scope === event.scope) {
+          gameTextAutoProgress = null;
+        }
+      });
+      if (summary.updated > 0) {
+        reloadGameTextAfterChange();
+      }
+    } catch {
+      // Automatic updates keep the previous usable copies on failure and stay
+      // silent; a manual check reports errors in the manager.
+    } finally {
+      active = false;
+      gameTextAutoProgress = null;
+    }
+  }
+
   function setStableBattles(kind: 'account' | 'ship', value: number) {
     const fallback =
       kind === 'account' ? DEFAULT_ACCOUNT_STABLE : DEFAULT_SHIP_STABLE;
@@ -1159,6 +1621,9 @@
     catalogBusy = { ...catalogBusy, [client]: true };
     catalogErrors = { ...catalogErrors, [client]: '' };
     catalogNotices = { ...catalogNotices, [client]: undefined };
+    const nextProgress = { ...catalogProgress };
+    delete nextProgress[client];
+    catalogProgress = nextProgress;
     try {
       const previous =
         catalogInfos[client] ??
@@ -1166,7 +1631,23 @@
       if ((catalogRequest[client] ?? 0) !== request) {
         return;
       }
-      const info = await refreshCatalog(client);
+      const scope = `catalog:${client}`;
+      const info = await refreshCatalog(client, (event) => {
+        if (
+          (catalogRequest[client] ?? 0) !== request ||
+          event.kind !== 'catalog' ||
+          event.scope !== scope
+        ) {
+          return;
+        }
+        if (event.state === 'running') {
+          catalogProgress = { ...catalogProgress, [client]: event };
+        } else {
+          const next = { ...catalogProgress };
+          delete next[client];
+          catalogProgress = next;
+        }
+      });
       if ((catalogRequest[client] ?? 0) !== request) {
         return;
       }
@@ -1207,12 +1688,39 @@
     } finally {
       if ((catalogRequest[client] ?? 0) === request) {
         catalogBusy = { ...catalogBusy, [client]: false };
+        if (client in catalogProgress) {
+          const next = { ...catalogProgress };
+          delete next[client];
+          catalogProgress = next;
+        }
       }
     }
   }
 
   function onKeydown(event: KeyboardEvent) {
+    if (closePrompt) {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
+        event.preventDefault();
+        cancelClosePrompt();
+      }
+      return;
+    }
+    if (directoryDialog) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeDirectories();
+      }
+      return;
+    }
     if (event.key === 'Escape') {
+      if (gameTextPromptOpen) {
+        closeGameTextPrompt();
+        return;
+      }
+      if (gameTextManagerOpen) {
+        void closeGameTextManager();
+        return;
+      }
       if (pendingOpen) {
         cancelRegion();
         return;
@@ -1244,10 +1752,16 @@
     client: Client,
     autoRegion: boolean,
     epoch: number,
+    source: 'immediate' | 'timer' | 'tick' = 'immediate',
   ) {
     if (pollBusy) {
       return;
     }
+    const startedAt = Date.now();
+    if (source !== 'immediate' && startedAt - lastPollStartedAt < 1500) {
+      return;
+    }
+    lastPollStartedAt = startedAt;
     pollBusy = true;
     try {
       const previous =
@@ -1292,10 +1806,34 @@
     }
     const epoch = monitorEpoch;
     const timer = window.setInterval(() => {
-      void runPoll(root, client, autoRegion, epoch);
+      // While WebView2 reports the page hidden, the native tray ticker owns
+      // the guarded poll so both loops never poll the same battle twice.
+      if (document.visibilityState === 'visible') {
+        void runPoll(root, client, autoRegion, epoch, 'timer');
+      }
     }, 2000);
     void runPoll(root, client, autoRegion, epoch);
     return () => window.clearInterval(timer);
+  });
+
+  $effect(() => {
+    if (!ready || !liveRoster) {
+      if (liveGameTextKey !== '') {
+        clearSessionGameText('live');
+      }
+      return;
+    }
+    refreshGameText('live', liveRoster, liveCatalog);
+  });
+
+  $effect(() => {
+    if (!manualRoster) {
+      if (manualGameTextKey !== '') {
+        clearSessionGameText('manual');
+      }
+      return;
+    }
+    refreshGameText('manual', manualRoster, manualCatalog);
   });
 
   onMount(() => {
@@ -1311,10 +1849,12 @@
       appVersion = value;
     });
     void (async () => {
+      storeManaged = await storeManagedUpdates().catch(() => null);
       try {
         const loaded = await loadPreferences();
         preferences = {
           ...loaded,
+          savedGameRoots: loaded.savedGameRoots ?? (loaded.gameRoot ? [loaded.gameRoot] : []),
           region: normalizeWgRegion(loaded.region),
           autoRegion: loaded.autoRegion !== false,
           fadeByBattles: loaded.fadeByBattles !== false,
@@ -1328,6 +1868,16 @@
           ),
           theme: loaded.theme === 'light' ? 'light' : 'dark',
           language: normalizeLanguagePreference(loaded.language),
+          gameLanguage: normalizeLanguagePreference(loaded.gameLanguage),
+          preferGameShipNames: normalizePreferGameShipNamesPreference(
+            loaded.preferGameShipNames,
+          ),
+          gameTextAutoUpdate: normalizeGameTextAutoUpdatePreference(
+            loaded.gameTextAutoUpdate,
+          ),
+          gameTextPromptDismissed: normalizeGameTextPromptDismissedPreference(
+            loaded.gameTextPromptDismissed,
+          ),
           networkEnabled: normalizeNetworkPreference(loaded.networkEnabled),
           autoCheckUpdates: normalizeAutoCheckPreference(
             loaded.autoCheckUpdates,
@@ -1338,6 +1888,7 @@
           regionSelected: normalizeRegionSelectedPreference(
             loaded.regionSelected,
           ),
+          closeBehavior: normalizeCloseBehaviorPreference(loaded.closeBehavior),
         };
       } catch (error) {
         setError(error, 'loadSettings');
@@ -1347,10 +1898,12 @@
           ...preferences,
           networkEnabled: false,
           catalogUpdates: false,
+          gameTextAutoUpdate: false,
           regionSelected: false,
+          closeBehavior: 'ask',
         };
       }
-      if (!autoUpdateCheckStarted && preferences.autoCheckUpdates) {
+      if (storeManaged === false && !autoUpdateCheckStarted && preferences.autoCheckUpdates) {
         autoUpdateCheckStarted = true;
         void checkForUpdates();
       }
@@ -1368,6 +1921,9 @@
         void updateCatalog('wargaming');
         void updateCatalog('lesta');
       }
+      if (preferences.gameTextAutoUpdate) {
+        void runGameTextAutoUpdate();
+      }
     })();
   });
 
@@ -1382,6 +1938,63 @@
     document.title = title;
     void setWindowTitle(title);
   });
+
+  $effect(() => {
+    if (!ready) {
+      return;
+    }
+    void syncTray(locale, monitorMode === 'running').catch(() => {
+      // The tray is optional; a failed sync never affects the interface.
+    });
+  });
+
+  onMount(() => {
+    // A native picker can return focus to WebView2 with :focus-visible set
+    // even when the dialog was opened with the mouse.
+    const root = document.documentElement;
+    const keyboard = (event: KeyboardEvent) => {
+      if (['Alt', 'Control', 'Meta', 'Shift'].includes(event.key)) return;
+      root.toggleAttribute('data-keyboard-nav', true);
+    };
+    const pointer = () => root.removeAttribute('data-keyboard-nav');
+    window.addEventListener('keydown', keyboard, true);
+    window.addEventListener('pointerdown', pointer, true);
+    return () => {
+      window.removeEventListener('keydown', keyboard, true);
+      window.removeEventListener('pointerdown', pointer, true);
+      pointer();
+    };
+  });
+
+  onMount(() => {
+    let disposed = false;
+    const cleanups: (() => void)[] = [];
+    const keep = (off: () => void) => {
+      if (disposed) {
+        off();
+      } else {
+        cleanups.push(off);
+      }
+    };
+    void listenDesktop<ClosePromptPayload>('close-requested', (payload) => {
+      handleCloseRequested(payload);
+    }).then(keep);
+    void listenDesktop<null>('tray-toggle-monitor', () => {
+      void trayToggleMonitor();
+    }).then(keep);
+    void listenDesktop<null>('tray-open-replay', () => {
+      void trayOpenReplay();
+    }).then(keep);
+    void listenDesktop<null>('monitor-tick', () => {
+      handleMonitorTick();
+    }).then(keep);
+    return () => {
+      disposed = true;
+      for (const off of cleanups.splice(0)) {
+        off();
+      }
+    };
+  });
 </script>
 
 <svelte:window onkeydown={onKeydown} />
@@ -1395,6 +2008,8 @@
     {:else if view !== 'home' && currentRoster && currentSplit}
       <MatchView
         {locale}
+        {gameLocale}
+        gameText={view === 'manual' ? manualGameText : liveGameText}
         roster={currentRoster}
         {preferences}
         lookups={currentLookups}
@@ -1451,7 +2066,7 @@
             </div>
             {#if updateView.phase === 'available' && updateView.version}
               <button
-                class="update-notice"
+                class="update-notice metro-button metro-compact"
                 type="button"
                 onclick={openAbout}
                 data-testid="home-update"
@@ -1464,6 +2079,16 @@
                 >
               </button>
             {/if}
+            {#if gameTextAutoProgress && gameTextAutoProgress.state === 'running'}
+              <div class="home-progress">
+                <ProgressBar
+                  {locale}
+                  label={t(locale, 'gameText.autoUpdating')}
+                  progress={gameTextAutoProgress}
+                  testid="home-game-text-progress"
+                />
+              </div>
+            {/if}
           </div>
         </header>
 
@@ -1472,6 +2097,7 @@
             <span>{errorText}</span>
             <button
               type="button"
+              class="metro-icon-button metro-compact"
               onclick={() => setError('')}
               aria-label={t(locale, 'app.closeNotice')}
             >×</button>
@@ -1489,6 +2115,8 @@
             {#if liveRoster}
               <LiveTile
                 {locale}
+                {gameLocale}
+                gameText={liveGameText}
                 roster={liveRoster}
                 lookups={liveLookups}
                 catalog={liveCatalog}
@@ -1503,7 +2131,7 @@
                   view = 'live';
                 }}
                 onToggleMonitor={monitorToggleAction}
-                onDirectory={() => void chooseDirectory(false)}
+                onDirectory={() => chooseDirectory(false)}
               />
             {:else}
               <button
@@ -1554,7 +2182,7 @@
               <button
                 class="tile-aux"
                 type="button"
-                onclick={() => void chooseDirectory(false)}
+                onclick={() => chooseDirectory(false)}
                 aria-label={t(locale, 'home.chooseDirectory')}
                 title={t(locale, 'home.chooseDirectory')}
                 data-testid="tile-directory"
@@ -1618,7 +2246,11 @@
                     'home.resumeMetaOne',
                     'home.resumeMeta',
                     {
-                      map: mapTitle(manualRoster.mapName, locale),
+                      map: gameMapLabel(
+                        manualGameText,
+                        manualRoster.mapName,
+                        gameLocale,
+                      ),
                       count: formatNumber(manualRoster.players.length, locale),
                     },
                   )}</span
@@ -1631,6 +2263,17 @@
     {/if}
   </div>
 </div>
+
+{#if directoryDialog}
+  <DirectoryDialog
+    {locale}
+    active={preferences.gameRoot}
+    saved={preferences.savedGameRoots}
+    start={directoryDialog.start}
+    onCancel={closeDirectories}
+    onApply={applyDirectories}
+  />
+{/if}
 
 {#if settingsOpen}
   <SettingsFlyout
@@ -1645,11 +2288,12 @@
     {catalogBusy}
     {catalogErrors}
     {catalogNotices}
+    {catalogProgress}
     onClose={closeSettings}
     onSelectClient={selectClient}
     onSelectRegion={selectRegion}
     onToggleAutoRegion={toggleAutoRegion}
-    onPickDirectory={() => void chooseDirectory(false)}
+    onPickDirectory={() => chooseDirectory(false)}
     onClearDirectory={clearDirectory}
     onToggleMonitor={toggleMonitorSetting}
     onRequestNetwork={requestNetwork}
@@ -1657,9 +2301,38 @@
     onToggleCatalogUpdates={toggleCatalogUpdates}
     onUpdateCatalog={(client) => void updateCatalog(client)}
     onToggleFade={toggleFadeByBattles}
+    onTogglePreferGameShipNames={togglePreferGameShipNames}
+    onOpenGameText={openGameTextManager}
     onStableBattles={setStableBattles}
     onSelectTheme={selectTheme}
     onSelectLanguage={selectLanguage}
+    onSelectGameLanguage={selectGameLanguage}
+    onSelectCloseBehavior={selectCloseBehavior}
+  />
+{/if}
+
+{#if gameTextManagerOpen}
+  <GameTextManager
+    {locale}
+    initialClient={monitorClient}
+    autoUpdate={preferences.gameTextAutoUpdate}
+    autoProgress={gameTextAutoProgress}
+    onToggleAutoUpdate={toggleGameTextAutoUpdate}
+    onChanged={reloadGameTextAfterChange}
+    onClose={() => void closeGameTextManager()}
+  />
+{/if}
+
+{#if gameTextPromptOpen && gameTextPromptTarget}
+  <GameTextPromptDialog
+    {locale}
+    languageName={LANGUAGE_ENDONYMS[gameTextPromptTarget.language]}
+    busy={gameTextPromptBusy}
+    error={gameTextPromptError}
+    progress={gameTextPromptProgress}
+    onDownload={() => void downloadPromptGameText()}
+    onLater={closeGameTextPrompt}
+    onDontAsk={dismissGameTextPromptForever}
   />
 {/if}
 
@@ -1680,11 +2353,14 @@
   <AboutFlyout
     {locale}
     version={appVersion}
+    {storeManaged}
     update={updateView}
+    progress={updateProgress}
     autoCheckUpdates={preferences.autoCheckUpdates}
     onToggleAutoCheck={toggleAutoCheckUpdates}
     onCheckUpdate={() => void checkForUpdates()}
     onInstallUpdate={() => void installOfferedUpdate()}
+    onOpenFeedback={openFeedback}
     onClose={closeAbout}
   />
 {/if}
@@ -1697,6 +2373,18 @@
     error={networkError}
     onCancel={cancelNetwork}
     onConfirm={confirmNetwork}
+  />
+{/if}
+
+{#if closePrompt}
+  <CloseDialog
+    {locale}
+    trayAvailable={closePrompt.trayAvailable}
+    busy={closePromptBusy}
+    error={closePromptError}
+    onExit={(remember) => void chooseCloseAction('exit', remember)}
+    onTray={(remember) => void chooseCloseAction('tray', remember)}
+    onCancel={cancelClosePrompt}
   />
 {/if}
 
@@ -1765,6 +2453,11 @@
     padding-top: 4px;
   }
 
+  .home-progress {
+    display: flex;
+    width: min(220px, 36vw);
+  }
+
   .home-status {
     display: flex;
     align-items: center;
@@ -1793,31 +2486,6 @@
     background: var(--status-ok);
   }
 
-  .update-notice {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 26px;
-    padding: 0 10px;
-    border: 0;
-    border-left: 4px solid var(--info);
-    background: var(--selected-bg);
-    color: var(--selected-text);
-    font: inherit;
-    font-size: 11px;
-    letter-spacing: 0.03em;
-    cursor: pointer;
-  }
-
-  .update-notice:hover {
-    background: var(--selected-bg-hover);
-  }
-
-  .update-notice:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
-  }
-
   .update-mark {
     width: 6px;
     height: 6px;
@@ -1836,7 +2504,7 @@
     border-left: 4px solid var(--error-border);
     background: var(--error-bg);
     color: var(--error-text);
-    font-size: 11px;
+    font-size: 11.5px;
   }
 
   .home-error span {
@@ -1844,17 +2512,8 @@
     min-width: 0;
   }
 
-  .home-error button {
+  .home-error .metro-icon-button {
     flex: none;
-    width: 20px;
-    height: 20px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--error-text);
-    font-size: 15px;
-    line-height: 1;
-    cursor: pointer;
   }
 
   .tile-grid {

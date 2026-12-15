@@ -1,8 +1,8 @@
 //! Standalone parser for World of Warships and Lesta replay metadata.
 //!
-//! The crate reads replay containers and arena metadata only. It never imports
-//! game code, executes scripts, or decodes Python pickles. Every read, declared
-//! length, and decompressed payload is bounded.
+//! The crate reads replay containers and arena metadata, including optional
+//! clan fields in the opening WoWs arena packet. It never imports game code
+//! or constructs Python objects. Reads and decompression are bounded.
 //!
 //! Supported inputs:
 //!
@@ -35,6 +35,7 @@ mod binary;
 mod lesta;
 mod msgpack;
 mod wargaming;
+mod wows_arena;
 
 use std::fmt;
 use std::fs::File;
@@ -92,12 +93,46 @@ pub enum Relation {
     Unknown,
 }
 
+/// Clan membership at the time of the match.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Clan {
+    /// Short tag without brackets.
+    pub tag: String,
+    /// Clan identifier, when available.
+    pub id: Option<String>,
+    /// Packed RGB color used by the client.
+    pub color: Option<u32>,
+}
+
+impl Clan {
+    fn from_fields(tag: &str, id: Option<i64>, color: Option<i64>) -> Option<Self> {
+        let tag = tag.trim();
+        if !(2..=5).contains(&tag.len())
+            || !tag
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        {
+            return None;
+        }
+        Some(Self {
+            tag: tag.to_owned(),
+            id: id.filter(|n| *n > 0).map(|n| n.to_string()),
+            color: color
+                .filter(|n| (1..=0xffffff).contains(n))
+                .map(|n| n as u32),
+        })
+    }
+}
+
 /// One participant in a replay roster.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Player {
     /// Player or bot name exactly as stored in the replay.
     pub name: String,
+    /// Recorded clan, independent of account and nickname lookups.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clan: Option<Clan>,
     /// Ship identifier as a decimal string, when the source provides one.
     #[serde(default)]
     pub ship_id: Option<String>,
@@ -174,8 +209,8 @@ impl std::error::Error for ReplayError {
 /// Parses replay bytes into a roster.
 ///
 /// `client` selects the producer-specific layout. The function never reads
-/// neighboring files; use [`parse_file`] for the optional live self hint from
-/// an adjacent `tempArenaInfo.json`.
+/// neighboring files. Use [`parse_file`] to pair WoWs live files or identify
+/// the recording player using the adjacent Lesta arena metadata.
 ///
 /// # Errors
 ///
@@ -189,6 +224,8 @@ pub fn parse_bytes(data: &[u8], client: Client) -> Result<Roster, ReplayError> {
 
 /// Reads and parses a replay file into a roster.
 ///
+/// For WoWs live files, pair `tempArenaInfo.json` with the opening packets in
+/// `temp.wowsreplay` when available. A bare stream requires the JSON roster.
 /// For Lesta replays, a sibling `tempArenaInfo.json` is read when present and
 /// used only to identify the recording player. The roster itself always comes
 /// from the replay file.
@@ -196,9 +233,16 @@ pub fn parse_bytes(data: &[u8], client: Client) -> Result<Roster, ReplayError> {
 /// # Errors
 ///
 /// Returns the same errors as [`parse_bytes`], plus [`ReplayError::Io`] when the
-/// replay file cannot be opened or read. Problems with the optional neighboring
-/// `tempArenaInfo.json` are ignored.
+/// requested file or a required live roster cannot be opened or read.
 pub fn parse_file(path: &Path, client: Client) -> Result<Roster, ReplayError> {
+    if client == Client::Wargaming {
+        if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+            let is_json = name.eq_ignore_ascii_case("tempArenaInfo.json");
+            if is_json || name.eq_ignore_ascii_case("temp.wowsreplay") {
+                return wargaming::parse_live(path, is_json);
+            }
+        }
+    }
     let data = read_limited(path, MAX_INPUT_BYTES)?;
     let hints = neighbor_hints(path, client);
     parse_bytes_with_hints(&data, client, &hints)

@@ -1,3 +1,5 @@
+@import './lib/metro.css';
+
 :root {
   color-scheme: dark;
   --titlebar-height: 34px;
@@ -31,6 +33,7 @@
   --metro-on-accent: #002b3d;
   --metro-block-bg: #333a3e;
   --metro-block-hover: #424a4f;
+  --metro-block-pressed: #2a3033;
   --metro-block-text: #f2f2f0;
 
   --titlebar-hover: rgba(255, 255, 255, 0.1);
@@ -112,6 +115,7 @@
   --metro-on-accent: #ffffff;
   --metro-block-bg: #d8d7cf;
   --metro-block-hover: #c8c7be;
+  --metro-block-pressed: #b9b8b0;
   --metro-block-text: #1b1b1a;
 
   --titlebar-hover: rgba(0, 0, 0, 0.08);
@@ -199,18 +203,19 @@ select option {
   color: var(--text);
 }
 
-select option:checked,
-select option:hover,
-select option:focus {
+select option:is(:hover, :focus):not(:checked):enabled {
+  background: var(--metro-block-hover);
+  color: var(--metro-block-text);
+}
+
+select option:checked {
   background: var(--metro-accent);
   color: var(--metro-on-accent);
 }
 
 /*
- * Customizable select makes the open option list a Metro surface: the checked
- * and pointed option use the same solid accent block as every other selection
- * control. Browsers without base-select keep the native picker and the checked
- * option rule above as the fallback.
+ * Customizable selects use the same selection and hover colors as choice rows.
+ * Browsers without base-select keep the native picker.
  */
 @supports (appearance: base-select) {
   select {
@@ -220,7 +225,7 @@ select option:focus {
 
   select::picker(select) {
     appearance: base-select;
-    border: 1px solid var(--metro-accent);
+    border: 1px solid var(--border);
     background: var(--control-bg);
     color: var(--text);
   }
@@ -229,12 +234,6 @@ select option:focus {
     padding: 4px 8px;
   }
 
-  select option:hover,
-  select option:focus,
-  select option:checked {
-    background: var(--metro-accent);
-    color: var(--metro-on-accent);
-  }
 }
 
 :focus-visible {

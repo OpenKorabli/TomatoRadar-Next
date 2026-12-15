@@ -103,6 +103,7 @@ pub fn roster_signature(roster: &Roster) -> String {
     roster.players.len().hash(&mut hasher);
     for player in &roster.players {
         player.name.hash(&mut hasher);
+        player.clan.hash(&mut hasher);
         player.ship_id.hash(&mut hasher);
         player.account_id.hash(&mut hasher);
         player.team_id.hash(&mut hasher);
@@ -152,6 +153,15 @@ fn retryable(error: &ReplayError) -> bool {
 }
 
 fn latest_candidate(directory: &Path, client: Client) -> Option<PathBuf> {
+    // Installed games can have hundreds of thousands of files outside replays.
+    // Keep the original root for log and localization lookup.
+    let replays = directory.join("replays");
+    let directory =
+        if crate::detection::has_client_executable(directory, client) && replays.is_dir() {
+            replays.as_path()
+        } else {
+            directory
+        };
     let mut best: Option<(SystemTime, PathBuf)> = None;
     let mut stack = vec![(directory.to_path_buf(), 0usize)];
     let mut visited = 0usize;
@@ -220,12 +230,25 @@ mod tests {
             map_name: Some("spaces/1".to_owned()),
             players: vec![Player {
                 name: "自己".to_owned(),
+                clan: None,
                 ship_id: Some("3542328112".to_owned()),
                 account_id: None,
                 team_id: Some(0),
                 relation: Relation::SelfPlayer,
             }],
         }
+    }
+
+    #[test]
+    fn signature_changes_when_only_clan_data_arrives() {
+        let mut live = roster("14.12.2026 08:00:00");
+        let initial = roster_signature(&live);
+        live.players[0].clan = Some(tomato_replay::Clan {
+            tag: "ABC".to_owned(),
+            id: None,
+            color: None,
+        });
+        assert_ne!(initial, roster_signature(&live));
     }
 
     #[test]

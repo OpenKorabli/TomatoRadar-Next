@@ -1,22 +1,28 @@
 <script lang="ts">
+  import ClanTag from './ClanTag.svelte';
   import { innerHeight, innerWidth } from 'svelte/reactivity/window';
-  import type { Preferences } from '../api';
+  import type { GameTextResponse, Preferences } from '../api';
+  import {
+    gameClassLabel,
+    gamePlayerLabel,
+    gameShipLabel,
+  } from '../game-text';
   import {
     formatDamage,
     formatNumber,
     formatRate,
-    shipClassLabel,
     tierLabel,
   } from '../format';
   import { damageTone, winRateTone } from '../grade';
   import { t, type Locale } from '../i18n';
   import { placeFloating, playerDetail, type AnchorRect } from '../profile';
-  import { shipNameFor } from '../ship-names';
   import type { Row } from '../stats';
   import { statusNote } from '../stats';
 
   let {
     locale,
+    gameLocale,
+    gameText,
     row,
     preferences,
     anchor,
@@ -25,6 +31,8 @@
     tone,
   }: {
     locale: Locale;
+    gameLocale: Locale;
+    gameText: GameTextResponse;
     row: Row;
     preferences: Preferences;
     anchor: AnchorRect;
@@ -38,14 +46,14 @@
 
   const detail = $derived(playerDetail(row, networkEnabled));
   const shipName = $derived(
-    shipNameFor(row.ship, locale) ??
+    gameShipLabel(gameText, row.ship, row.player.shipId, gameLocale) ??
       (row.player.shipId === null
         ? t(locale, 'match.unknownShip')
         : t(locale, 'table.shipIdTitle', { id: row.player.shipId })),
   );
   const shipMeta = $derived(
     row.ship
-      ? `${shipClassLabel(locale, row.ship.class)} · ${tierLabel(locale, row.ship.tier)}`
+      ? `${gameClassLabel(gameText, gameLocale, row.ship.class)} · ${tierLabel(locale, row.ship.tier)}`
       : '',
   );
 
@@ -96,6 +104,8 @@
     // active language changes. Async statistics replace the row object.
     void row;
     void locale;
+    void gameLocale;
+    void gameText;
     void anchor;
     if (!node) {
       return;
@@ -118,13 +128,17 @@
   class:placed={position !== null}
   data-testid="player-detail"
   role="tooltip"
-  aria-label={t(locale, 'profile.detailsAria', { name: row.player.name })}
+  aria-label={t(locale, 'profile.detailsAria', {
+    name: gamePlayerLabel(gameText, row.player.name, row.bot),
+  })}
   style:left="{position?.left ?? 0}px"
   style:top="{position?.top ?? 0}px"
   bind:this={element}
 >
   <div class="identity">
-    <span class="detail-name" data-testid="detail-name">{row.player.name}</span>
+    <span class="detail-name" data-testid="detail-name"
+      ><ClanTag {row} />{gamePlayerLabel(gameText, row.player.name, row.bot)}</span
+    >
     <span class="detail-ship" data-testid="detail-ship">
       <span class="ship-name">{shipName}</span>
       <span class="ship-meta">{shipMeta}</span>

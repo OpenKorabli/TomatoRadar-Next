@@ -27,6 +27,12 @@ pub struct ShipInfo {
     /// Old caches and catalogs without translations load with an empty map.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub names: HashMap<String, String>,
+    /// Internal game ship index used for `IDS_<index>` text lookups.
+    ///
+    /// Downloaded catalogs provide it as the raw `name` field. Bundled
+    /// entries receive it from the generated ship index map.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index: Option<String>,
 }
 
 /// Metadata and entries of one bundled ship catalog.
@@ -101,6 +107,7 @@ fn parse_ship(values: &[Value]) -> ShipInfo {
         class,
         tier,
         names,
+        index: None,
     }
 }
 

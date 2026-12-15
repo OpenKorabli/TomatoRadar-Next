@@ -1,4 +1,4 @@
-//! Signed update channel for TomatoRadar-Next.
+//! Signed update channel for TomatoRadar.
 //!
 //! The manifest URL, download path, target and safety switches are fixed here
 //! and checked against the compiled Tauri configuration. The public key is
@@ -9,22 +9,27 @@
 //! commands only expose a status and allow installing the exact version that was
 //! previously offered.
 
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 #[cfg(windows)]
 use std::time::Duration;
 
 use serde::Serialize;
+use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
 
+use crate::progress::{
+    sink_from_channel, ChunkProgress, ProgressScope, ProgressSink, TransferProgress,
+};
 use crate::AppState;
 
 /// Static update manifest. It is never built from user input.
-pub const UPDATE_ENDPOINT: &str = "https://dl.localizedkorabli.org/TomatoRadar-Next/latest.json";
+pub const UPDATE_ENDPOINT: &str =
+    "https://ok-meta.vulpestela.dev/openkorabli/tomatoradar/latest.json";
 /// The only manifest platform key and updater target this build accepts.
 pub const UPDATE_TARGET: &str = "windows-x86_64";
 
-const RELEASE_BASE: &str = "https://dl.localizedkorabli.org/TomatoRadar-Next/releases/";
-const INSTALLER_PREFIX: &str = "TomatoRadar-Next_";
+const RELEASE_BASE: &str = "https://dl.vulpestela.dev/openkorabli/tomatoradar/releases/";
+const INSTALLER_PREFIX: &str = "TomatoRadar_";
 const INSTALLER_SUFFIX: &str = "_x64-setup.exe";
 
 #[cfg(windows)]
@@ -411,17 +416,22 @@ impl UpdateManager {
         }
     }
 
-    pub async fn install(&self, version: &str) -> Result<(), UpdateError> {
+    pub async fn install(
+        &self,
+        version: &str,
+        progress: Option<ProgressSink>,
+    ) -> Result<(), UpdateError> {
         if !self.setup.is_configured() || !platform_supported() {
             return Err(UpdateError::Unconfigured);
         }
         #[cfg(windows)]
         {
-            self.install_windows(version).await
+            self.install_windows(version, progress).await
         }
         #[cfg(not(windows))]
         {
             let _ = version;
+            let _ = progress;
             Err(UpdateError::Unconfigured)
         }
     }
@@ -491,7 +501,11 @@ impl UpdateManager {
         }
     }
 
-    async fn install_windows(&self, version: &str) -> Result<(), UpdateError> {
+    async fn install_windows(
+        &self,
+        version: &str,
+        progress: Option<ProgressSink>,
+    ) -> Result<(), UpdateError> {
         let update = {
             let mut inner = self.lock();
             inner.session.begin_install(version)?;
@@ -506,9 +520,35 @@ impl UpdateManager {
             offer.update.clone()
         };
 
+        let slot =
+            Arc::new(Mutex::new(progress.map(|sink| {
+                ChunkProgress::new(ProgressScope::app_update(), sink)
+            })));
+        let callback_slot = Arc::clone(&slot);
         let result = update
-            .download_and_install(|_chunk, _total| {}, || {})
+            .download_and_install(
+                move |chunk, total| {
+                    let mut slot = callback_slot
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    if let Some(progress) = slot.as_mut() {
+                        progress.chunk(std::time::Instant::now(), chunk, total);
+                    }
+                },
+                || {},
+            )
             .await;
+        {
+            let mut slot = slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some(progress) = slot.as_mut() {
+                let now = std::time::Instant::now();
+                if result.is_ok() {
+                    progress.finish(now);
+                } else {
+                    progress.fail(now);
+                }
+            }
+        }
         let mut inner = self.lock();
         match result {
             Ok(()) => {
@@ -567,12 +607,24 @@ pub async fn check_update(
 
 /// Downloads, verifies and installs the exact offered version.
 #[tauri::command(rename_all = "camelCase")]
-pub async fn install_update(state: State<'_, AppState>, version: String) -> Result<(), String> {
+pub async fn install_update(
+    state: State<'_, AppState>,
+    version: String,
+    channel: Channel<TransferProgress>,
+) -> Result<(), String> {
+    let progress = Some(sink_from_channel(channel));
+    // The signed updater owns the shutdown and restart path while an install
+    // runs. Ordinary close interception must stay out of its way.
     state
-        .updates
-        .install(&version)
-        .await
-        .map_err(UpdateError::message)
+        .updating
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let result = state.updates.install(&version, progress).await;
+    if result.is_err() {
+        state
+            .updating
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+    result.map_err(UpdateError::message)
 }
 
 #[cfg(test)]
@@ -634,7 +686,8 @@ mod tests {
     #[test]
     fn download_url_is_the_exact_release_installer() {
         let version = "1.2.3";
-        let expected = "https://dl.localizedkorabli.org/TomatoRadar-Next/releases/1.2.3/TomatoRadar-Next_1.2.3_x64-setup.exe";
+        let expected =
+            "https://dl.vulpestela.dev/openkorabli/tomatoradar/releases/1.2.3/TomatoRadar_1.2.3_x64-setup.exe";
         assert_eq!(expected_download_url(version).as_deref(), Some(expected));
 
         let signature = "signed";
@@ -645,14 +698,15 @@ mod tests {
         assert!(validate_offer("1.2.2", version, "   ", expected, Some(expected)).is_err());
 
         let wrong = [
-            "http://dl.localizedkorabli.org/TomatoRadar-Next/releases/1.2.3/TomatoRadar-Next_1.2.3_x64-setup.exe",
-            "https://evil.example/TomatoRadar-Next/releases/1.2.3/TomatoRadar-Next_1.2.3_x64-setup.exe",
-            "https://dl.localizedkorabli.org/TomatoRadar-Next/releases/1.2.3/TomatoRadar-Next_1.2.3_x64-setup.exe?next=evil",
-            "https://dl.localizedkorabli.org/TomatoRadar-Next/releases/1.2.3/TomatoRadar-Next_1.2.3_x64-setup.exe#fragment",
-            "https://dl.localizedkorabli.org/TomatoRadar-Next/other/releases/1.2.3/TomatoRadar-Next_1.2.3_x64-setup.exe",
-            "https://dl.localizedkorabli.org/TomatoRadar-Next/releases/1.2.4/TomatoRadar-Next_1.2.3_x64-setup.exe",
-            "https://dl.localizedkorabli.org/TomatoRadar-Next/releases/../releases/1.2.3/TomatoRadar-Next_1.2.3_x64-setup.exe",
-            "https://dl.localizedkorabli.org/TomatoRadar-Next/releases/1.2.3/TomatoRadar-Next_1.2.3_x64-setup.exe/extra",
+            "http://dl.vulpestela.dev/openkorabli/tomatoradar/releases/1.2.3/TomatoRadar_1.2.3_x64-setup.exe",
+            "https://dl.vulpestela.dev/tomatoradar/releases/1.2.3/TomatoRadar_1.2.3_x64-setup.exe",
+            "https://evil.example/openkorabli/tomatoradar/releases/1.2.3/TomatoRadar_1.2.3_x64-setup.exe",
+            "https://dl.vulpestela.dev/openkorabli/tomatoradar/releases/1.2.3/TomatoRadar_1.2.3_x64-setup.exe?next=evil",
+            "https://dl.vulpestela.dev/openkorabli/tomatoradar/releases/1.2.3/TomatoRadar_1.2.3_x64-setup.exe#fragment",
+            "https://dl.vulpestela.dev/openkorabli/tomatoradar/other/releases/1.2.3/TomatoRadar_1.2.3_x64-setup.exe",
+            "https://dl.vulpestela.dev/openkorabli/tomatoradar/releases/1.2.4/TomatoRadar_1.2.3_x64-setup.exe",
+            "https://dl.vulpestela.dev/openkorabli/tomatoradar/releases/../releases/1.2.3/TomatoRadar_1.2.3_x64-setup.exe",
+            "https://dl.vulpestela.dev/openkorabli/tomatoradar/releases/1.2.3/TomatoRadar_1.2.3_x64-setup.exe/extra",
         ];
         for url in wrong {
             assert!(
@@ -724,7 +778,8 @@ mod tests {
         cases.push(value);
 
         let mut value = with_pubkey("test-only-key");
-        value["endpoints"] = json!(["http://dl.localizedkorabli.org/TomatoRadar-Next/latest.json"]);
+        value["endpoints"] =
+            json!(["http://ok-meta.vulpestela.dev/openkorabli/tomatoradar/latest.json"]);
         cases.push(value);
 
         let mut value = with_pubkey("test-only-key");

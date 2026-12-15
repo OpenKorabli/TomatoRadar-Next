@@ -4,7 +4,11 @@
     mdiChartBoxOutline,
     mdiChartLine,
     mdiChevronLeft,
+    mdiChevronRight,
     mdiClose,
+    mdiCheck,
+    mdiMinus,
+    mdiPlus,
     mdiCog,
     mdiFolderPlay,
     mdiHome,
@@ -23,11 +27,15 @@
     | 'info'
     | 'resume'
     | 'back'
+    | 'chevron'
     | 'chart'
     | 'chart-off'
     | 'retry'
     | 'home'
     | 'folder'
+    | 'check'
+    | 'minus'
+    | 'plus'
     | 'close'
     | 'pause'
     | 'play';
@@ -39,11 +47,15 @@
     info: mdiInformationOutline,
     resume: mdiArrowRightBoldCircleOutline,
     back: mdiChevronLeft,
+    chevron: mdiChevronRight,
     chart: mdiChartLine,
     'chart-off': mdiChartBoxOutline,
     retry: mdiRefresh,
     home: mdiHome,
     folder: mdiFolderPlay,
+    check: mdiCheck,
+    minus: mdiMinus,
+    plus: mdiPlus,
     close: mdiClose,
     pause: mdiPause,
     play: mdiPlay,

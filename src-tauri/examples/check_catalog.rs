@@ -5,7 +5,13 @@
 //! config directory:
 //!
 //! ```text
-//! cargo run -p tomato-radar --example check_catalog -- .development/catalog-check
+//! cargo run -p tomato-radar --example check_catalog -- .development/catalog-translations
+//! ```
+//!
+//! Validate one newly generated catalog before publishing (wg or lesta):
+//!
+//! ```text
+//! cargo run -p tomato-radar --example check_catalog -- --verify wg wg.json wg.zip
 //! ```
 //!
 //! Live mode performs the real downloads from the two fixed public catalog
@@ -27,16 +33,19 @@ use serde_json::Value;
 use tomato_radar_lib::catalog::{self, CatalogInfo, CatalogSource, Downloader};
 use tomato_replay::Client;
 
-const WG_MANIFEST_URL: &str = "https://dl.localizedkorabli.org/tomatoradar/ships/wg.json";
-const LESTA_MANIFEST_URL: &str = "https://dl.localizedkorabli.org/tomatoradar/ships/lesta.json";
+const WG_MANIFEST_URL: &str =
+    "https://ok-meta.vulpestela.dev/openkorabli/tomatoradar/ships/wg.json";
+const LESTA_MANIFEST_URL: &str =
+    "https://ok-meta.vulpestela.dev/openkorabli/tomatoradar/ships/lesta.json";
 
 #[tokio::main]
 async fn main() {
     let first = env::args().nth(1);
     let result = match first.as_deref() {
         Some("--live") => run_live().await,
+        Some("--verify") => verify_release(&env::args().skip(2).collect::<Vec<_>>()).await,
         Some(directory) => run_fixtures(Path::new(directory)).await,
-        None => run_fixtures(Path::new(".development/catalog-check")).await,
+        None => run_fixtures(Path::new(".development/catalog-translations")).await,
     };
     if let Err(error) = result {
         eprintln!("舰艇目录检查失败：{error}");
@@ -118,11 +127,11 @@ async fn run_fixtures(directory: &Path) -> Result<(), String> {
             ));
         }
     }
-    // The German name of a sample ship must also survive a restart readback.
-    let wg_tianjin = wg_ships
-        .get("3540956368")
-        .ok_or_else(|| "WG 目录缺少天津".to_owned())?;
-    expect_name(wg_tianjin, "de", "Tianjin")?;
+    // Tianjin's German translation equals English and can be omitted.
+    expect_name(wg_ship, "en", "Tianjin")?;
+    if wg_ship.names.contains_key("de") {
+        expect_name(wg_ship, "de", "Tianjin")?;
+    }
 
     for client in [Client::Wargaming, Client::Lesta] {
         if !catalog::cache_file(config.path(), client).exists() {
@@ -162,28 +171,68 @@ async fn run_live() -> Result<(), String> {
     Ok(())
 }
 
+async fn verify_release(args: &[String]) -> Result<(), String> {
+    let [key, manifest, archive] = args else {
+        return Err("用法：--verify <wg|lesta> <清单.json> <压缩包.zip>".to_owned());
+    };
+    let client = match key.as_str() {
+        "wg" => Client::Wargaming,
+        "lesta" => Client::Lesta,
+        _ => return Err("客户端标识应为 wg 或 lesta".to_owned()),
+    };
+    let entries = catalog_pair(client, Path::new(manifest), Path::new(archive))?;
+    let config = TempDirectory::new("verify");
+    let downloader = Downloader::fixtures(entries);
+    let info = catalog::refresh_with(config.path(), client, &downloader)
+        .await
+        .map_err(|error| error.to_string())?;
+    if info.source != CatalogSource::Cache {
+        return Err("该清单未触发更新，请核对日期和版本是否比内置列表新".to_owned());
+    }
+    if catalog::info(config.path(), client) != info {
+        return Err("缓存回读与下载结果不一致".to_owned());
+    }
+    println!(
+        "[{}] {} ({})，{} 艘，校验和缓存回读通过",
+        key, info.version, info.date, info.count
+    );
+    Ok(())
+}
+
 fn fixture_downloader(directory: &Path) -> Result<Downloader, String> {
     let mut entries = Vec::new();
-    for (client, manifest_name, archive_name, manifest_url) in [
-        (Client::Wargaming, "wg.json", "wg.zip", WG_MANIFEST_URL),
-        (Client::Lesta, "lesta.json", "lesta.zip", LESTA_MANIFEST_URL),
-    ] {
-        let manifest_path = directory.join(manifest_name);
-        let archive_path = directory.join(archive_name);
-        let manifest = fs::read(&manifest_path)
-            .map_err(|error| format!("无法读取 {}：{error}", manifest_path.display()))?;
-        let archive = fs::read(&archive_path)
-            .map_err(|error| format!("无法读取 {}：{error}", archive_path.display()))?;
-        let value: Value = serde_json::from_slice(&manifest)
-            .map_err(|error| format!("{} 不是有效 JSON：{error}", manifest_path.display()))?;
-        let archive_url = value["shiplist_latest_url"]
-            .as_str()
-            .ok_or_else(|| format!("{} 缺少 shiplist_latest_url", manifest_path.display()))?;
-        entries.push((manifest_url.to_owned(), manifest));
-        entries.push((archive_url.to_owned(), archive));
-        println!("[{}] 载入样本 {}", label(client), manifest_name);
+    for (client, key) in [(Client::Wargaming, "wg"), (Client::Lesta, "lesta")] {
+        entries.extend(catalog_pair(
+            client,
+            &directory.join(format!("{key}.json")),
+            &directory.join(format!("{key}.zip")),
+        )?);
     }
     Ok(Downloader::fixtures(entries))
+}
+
+fn catalog_pair(
+    client: Client,
+    manifest_path: &Path,
+    archive_path: &Path,
+) -> Result<[(String, Vec<u8>); 2], String> {
+    let manifest_url = match client {
+        Client::Wargaming => WG_MANIFEST_URL,
+        Client::Lesta => LESTA_MANIFEST_URL,
+    };
+    let manifest = fs::read(manifest_path)
+        .map_err(|error| format!("无法读取 {}：{error}", manifest_path.display()))?;
+    let archive = fs::read(archive_path)
+        .map_err(|error| format!("无法读取 {}：{error}", archive_path.display()))?;
+    let value: Value = serde_json::from_slice(&manifest)
+        .map_err(|error| format!("{} 不是有效 JSON：{error}", manifest_path.display()))?;
+    let archive_url = value["shiplist_latest_url"]
+        .as_str()
+        .ok_or_else(|| format!("{} 缺少 shiplist_latest_url", manifest_path.display()))?;
+    Ok([
+        (manifest_url.to_owned(), manifest),
+        (archive_url.to_owned(), archive),
+    ])
 }
 
 fn expect(

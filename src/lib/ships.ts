@@ -6,6 +6,7 @@ import {
   type Client,
   type ShipInfo,
 } from './api';
+import type { ProgressListener } from './progress';
 
 export type { CatalogInfo } from './api';
 export { localizedShip, shipNameFor } from './ship-names';
@@ -61,8 +62,11 @@ export async function catalogInfo(client: Client): Promise<CatalogInfo> {
   return queryCatalogInfo(client);
 }
 
-export async function refreshCatalog(client: Client): Promise<CatalogInfo> {
-  const info = await requestCatalogRefresh(client);
+export async function refreshCatalog(
+  client: Client,
+  onProgress?: ProgressListener,
+): Promise<CatalogInfo> {
+  const info = await requestCatalogRefresh(client, onProgress);
   invalidate(client);
   return info;
 }

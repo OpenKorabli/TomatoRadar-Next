@@ -34,7 +34,7 @@ const format = await loadModule('./format.ts', {
 });
 const errors = await loadModule('./errors.ts', { './i18n': i18nUrl });
 
-const LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'de', 'es'];
+const LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'de', 'es', 'ru'];
 
 function placeholders(template) {
   return [...template.matchAll(/\{([a-zA-Z0-9_]+)\}/g)]
@@ -92,6 +92,8 @@ test('automatic mode handles navigator language variants in order', () => {
   assert.equal(i18n.resolveLanguage('auto', ['zh-CN']), 'zh-CN');
   assert.equal(i18n.resolveLanguage('auto', ['ja-JP']), 'ja');
   assert.equal(i18n.resolveLanguage('auto', ['de-AT']), 'de');
+  assert.equal(i18n.resolveLanguage('auto', ['ru-RU']), 'ru');
+  assert.equal(i18n.resolveLanguage('auto', ['ru']), 'ru');
   assert.equal(i18n.resolveLanguage('auto', ['fr-FR', 'zh-Hant-TW']), 'zh-TW');
   assert.equal(i18n.resolveLanguage('auto', []), 'en');
   assert.equal(i18n.resolveLanguage('auto', ['fr-FR', 'it-IT']), 'en');
@@ -101,8 +103,35 @@ test('automatic mode handles navigator language variants in order', () => {
 test('persisted language values normalize without resetting other settings', () => {
   assert.equal(i18n.normalizeLanguagePreference('auto'), 'auto');
   assert.equal(i18n.normalizeLanguagePreference('zh-TW'), 'zh-TW');
+  assert.equal(i18n.normalizeLanguagePreference('ru'), 'ru');
   assert.equal(i18n.normalizeLanguagePreference('fr-FR'), 'auto');
   assert.equal(i18n.normalizeLanguagePreference(undefined), 'auto');
+});
+
+test('follow-system and download node copy are simplified in every locale', () => {
+  assert.equal(messages.MESSAGES['zh-CN']['language.auto'], '跟随系统');
+  assert.equal(messages.MESSAGES['zh-TW']['language.auto'], '跟隨系統');
+  assert.equal(messages.MESSAGES.en['language.auto'], 'Follow system');
+  assert.equal(messages.MESSAGES.ja['language.auto'], 'システムに従う');
+  assert.equal(messages.MESSAGES.de['language.auto'], 'System folgen');
+  assert.equal(messages.MESSAGES.es['language.auto'], 'Seguir el sistema');
+  assert.equal(messages.MESSAGES.ru['language.auto'], 'Как в системе');
+  for (const locale of LOCALES) {
+    const dictionary = messages.MESSAGES[locale];
+    assert.notEqual(dictionary['language.auto'], dictionary['language.gameAuto']);
+    assert.ok(dictionary['gameText.mirrorGlobal'].trim().length > 0, locale);
+    assert.ok(dictionary['gameText.mirrorFollowGlobal'].trim().length > 0, locale);
+    assert.ok(dictionary['gameText.mirrorSave'].trim().length > 0, locale);
+  }
+});
+
+test('game language follows the interface only in automatic mode', () => {
+  assert.equal(i18n.resolveGameLanguage('auto', 'ru'), 'ru');
+  assert.equal(i18n.resolveGameLanguage('auto', 'en'), 'en');
+  assert.equal(i18n.resolveGameLanguage('de', 'ru'), 'de');
+  assert.equal(i18n.resolveGameLanguage('ru', 'en'), 'ru');
+  assert.equal(i18n.resolveGameLanguage(undefined, 'ja'), 'ja');
+  assert.equal(i18n.resolveGameLanguage('fr-FR', 'ru'), 'ru');
 });
 
 test('all dictionaries expose the complete key and placeholder contract', () => {
@@ -125,7 +154,7 @@ test('all dictionaries expose the complete key and placeholder contract', () => 
       );
     }
   }
-  for (const locale of ['en', 'de', 'es']) {
+  for (const locale of ['en', 'de', 'es', 'ru']) {
     for (const [key, value] of Object.entries(messages.MESSAGES[locale])) {
       assert.ok(!/\p{Script=Han}/u.test(value), `${locale} ${key} leaks Han text`);
     }
@@ -142,7 +171,81 @@ test('interpolation fills named parameters and leaves unknown ones intact', () =
     'x-{b}',
   );
   assert.equal(i18n.languageEndonym('zh-TW'), '繁體中文');
+  assert.equal(i18n.languageEndonym('ru'), 'Русский');
   assert.equal(i18n.t('de', 'settings.catalogCurrent', { version: '15.5' }), 'Aktuell · 15.5');
+});
+
+test('game text bulk labels use the agreed translations in every locale', () => {
+  assert.equal(messages.MESSAGES['zh-CN']['gameText.downloadAll'], '全部下载/更新');
+  assert.equal(messages.MESSAGES['zh-CN']['gameText.downloadSelected'], '下载/更新选中');
+  assert.equal(messages.MESSAGES['zh-CN']['gameText.selectAll'], '全选');
+  for (const locale of LOCALES) {
+    const dictionary = messages.MESSAGES[locale];
+    assert.ok(dictionary['gameText.downloadAll'].trim().length > 0, locale);
+    assert.ok(dictionary['gameText.downloadSelected'].trim().length > 0, locale);
+    assert.ok(dictionary['gameText.selectAll'].trim().length > 0, locale);
+    if (locale !== 'en') {
+      assert.notEqual(
+        dictionary['gameText.selectAll'],
+        messages.MESSAGES.en['gameText.selectAll'],
+        `${locale} select-all label`,
+      );
+    }
+  }
+});
+
+test('Russian copy is translated instead of falling back to English', () => {
+  const sharedEnglish = new Set([
+    'app.windowTitle',
+    'app.name',
+    'home.liveSample',
+    'profile.wowsNumbers',
+    'profile.proships',
+    'profile.cryships',
+    'table.tagBot',
+    'status.bot',
+    'table.shipTitle',
+    'chart.tipTitle',
+    'chart.pointLabel',
+    'region.ru',
+    'gameText.mirrorGithub',
+    'gameText.mirrorGitlab',
+    'gameText.mirrorGitee',
+    'about.feedbackIssues',
+    'about.feedbackDiscord',
+  ]);
+  for (const key of Object.keys(messages.MESSAGES.en)) {
+    if (sharedEnglish.has(key)) {
+      continue;
+    }
+    assert.notEqual(
+      messages.MESSAGES.ru[key],
+      messages.MESSAGES.en[key],
+      `ru ${key} still uses English`,
+    );
+    assert.ok(
+      /\p{Script=Cyrillic}/u.test(messages.MESSAGES.ru[key]),
+      `ru ${key} has no Russian text: ${messages.MESSAGES.ru[key]}`,
+    );
+  }
+  assert.equal(messages.MESSAGES.ru['table.tagBot'], 'AI');
+  assert.equal(messages.MESSAGES.ru['status.bot'], 'AI');
+  assert.ok(!/\bбот/i.test(messages.MESSAGES.ru['table.botTitle']));
+
+  for (const locale of LOCALES) {
+    const dictionary = messages.MESSAGES[locale];
+    assert.ok(dictionary['settings.gameLanguage'].trim().length > 0, locale);
+    assert.notEqual(
+      dictionary['settings.language'],
+      dictionary['settings.gameLanguage'],
+      `${locale} names the two language selectors apart`,
+    );
+    assert.ok(dictionary['language.gameAuto'].trim().length > 0, locale);
+  }
+  assert.equal(messages.MESSAGES.en['settings.language'], 'Interface language');
+  assert.equal(messages.MESSAGES.en['settings.gameLanguage'], 'Game language');
+  assert.equal(messages.MESSAGES.ru['settings.language'], 'Язык интерфейса');
+  assert.equal(messages.MESSAGES.ru['settings.gameLanguage'], 'Язык игры');
 });
 
 test('counted copy uses singular for one and plural otherwise', () => {
@@ -247,19 +350,108 @@ test('counted copy uses singular for one and plural otherwise', () => {
   );
 });
 
+test('Russian counted nouns use one, few and many forms', () => {
+  const category = new Intl.PluralRules('ru');
+  const expected = [
+    [1, 'one'],
+    [2, 'few'],
+    [5, 'many'],
+    [11, 'many'],
+    [21, 'one'],
+  ];
+  for (const [count, name] of expected) {
+    assert.equal(category.select(count), name, `Intl.PluralRules ru ${count}`);
+  }
+
+  const playerForms = [
+    [1, '1 игрок'],
+    [2, '2 игрока'],
+    [5, '5 игроков'],
+    [11, '11 игроков'],
+    [21, '21 игрок'],
+  ];
+  for (const [count, text] of playerForms) {
+    assert.equal(
+      i18n.tPlural('ru', count, 'match.playersOne', 'match.players', {
+        count,
+      }),
+      text,
+      `players ${count}`,
+    );
+    assert.equal(
+      i18n.tPlural('ru', count, 'home.resumeMetaOne', 'home.resumeMeta', {
+        map: 'Север',
+        count,
+      }),
+      `Север · ${text}`,
+      `resume ${count}`,
+    );
+  }
+
+  const shipForms = [
+    [1, '1 корабль'],
+    [2, '2 корабля'],
+    [5, '5 кораблей'],
+    [11, '11 кораблей'],
+    [21, '21 корабль'],
+  ];
+  for (const [count, text] of shipForms) {
+    assert.equal(
+      i18n.tPlural(
+        'ru',
+        count,
+        'settings.catalogCountOne',
+        'settings.catalogCount',
+        { count },
+      ),
+      text,
+      `ships ${count}`,
+    );
+  }
+
+  for (const [count, noun] of [
+    [1, 'бой'],
+    [2, 'боя'],
+    [5, 'боёв'],
+    [11, 'боёв'],
+    [21, 'бой'],
+  ]) {
+    const rendered = i18n.tPlural(
+      'ru',
+      count,
+      'table.rateTitleOne',
+      'table.rateTitle',
+      {
+        scope: 'Аккаунт',
+        battles: count,
+        rate: '50,0 %',
+        damage: '50 000',
+      },
+    );
+    assert.ok(
+      rendered.startsWith(`Аккаунт ${count} ${noun} ·`),
+      `${count}: ${rendered}`,
+    );
+  }
+});
+
 test('numbers, percentages and clock times follow the active locale', () => {
   assert.equal(format.formatNumber(1234567, 'en'), '1,234,567');
   assert.equal(format.formatNumber(1234567, 'de'), '1.234.567');
   assert.equal(format.formatNumber(1234567, 'es'), '1.234.567');
   assert.equal(format.formatNumber(1234567, 'zh-CN'), '1,234,567');
   assert.equal(format.formatNumber(1234567, 'zh-TW'), '1,234,567');
+  assert.equal(format.formatNumber(1234567, 'ru').replace(/\s/g, ' '), '1 234 567');
   assert.equal(format.formatDamage(9876.6, 'de'), '9.877');
+  assert.equal(format.formatDamage(9876.6, 'ru').replace(/\s/g, ' '), '9 877');
   assert.equal(format.formatRate(54.3, 'en'), '54.3%');
+  assert.equal(format.formatRate(54.3, 'ru').replace(/\s/g, ''), '54,3%');
   assert.equal(format.formatRate(54.3, 'de').replace(/\s/g, ''), '54,3%');
   assert.equal(format.formatRate(54.3, 'es').replace(/\s/g, ''), '54,3%');
   assert.equal(format.formatRate(0, 'zh-CN'), '0.0%');
   assert.equal(format.formatRate(null, 'ja'), '—');
   assert.equal(format.formatPercent(30, 'de').replace(/\s/g, ''), '30%');
+  assert.equal(format.formatPercent(30, 'ru').replace(/\s/g, ''), '30%');
   const clock = format.formatClock(new Date(2026, 11, 14, 21, 8, 5), 'de');
   assert.ok(/21[:.]08/.test(clock), clock);
 });
@@ -271,7 +463,9 @@ test('known maps, modes, regions and classes are translated but unknown ids stay
   assert.equal(format.mapTitle(rawMap, 'es'), 'Defensa naval');
   assert.equal(format.mapTitle(rawMap, 'ja'), '海軍防衛');
   assert.equal(format.mapTitle(rawMap, 'zh-TW'), '海軍防禦');
+  assert.equal(format.mapTitle(rawMap, 'ru'), 'Морская оборона');
   assert.equal(format.mapTitle(null, 'en'), 'Unknown map');
+  assert.equal(format.mapTitle(null, 'ru'), 'Неизвестная карта');
   assert.equal(
     format.mapTitle('spaces/99_custom_arena', 'de'),
     'custom arena',
@@ -281,18 +475,26 @@ test('known maps, modes, regions and classes are translated but unknown ids stay
   assert.equal(format.modeLabel('randombattle', 'en'), 'Random battle');
   assert.equal(format.modeLabel('pvp', 'de'), 'Standardgefecht');
   assert.equal(format.modeLabel('coop', 'es'), 'Partida cooperativa');
+  assert.equal(format.modeLabel('randombattle', 'ru'), 'Случайный бой');
+  assert.equal(format.modeLabel('coop', 'ru'), 'Кооперативный бой');
   assert.equal(format.modeLabel('unknown_mode', 'en'), 'unknown mode');
   assert.equal(format.modeLabel(null, 'zh-TW'), '未知模式');
+  assert.equal(format.modeLabel(null, 'ru'), 'Неизвестный режим');
 
-  assert.equal(format.regionLabel('asia', 'en'), 'WoWs Asia');
-  assert.equal(format.regionLabel('na', 'de'), 'WoWs Nordamerika');
-  assert.equal(format.regionLabel('ru', 'zh-TW'), 'Мир кораблей');
+  assert.equal(format.regionLabel('asia', 'en'), 'Asia');
+  assert.equal(format.regionLabel('na', 'de'), 'Nordamerika');
+  assert.equal(format.regionLabel('ru', 'zh-TW'), '俄服');
+  assert.equal(format.regionLabel('asia', 'ru'), 'Азия');
+  assert.equal(format.regionLabel('ru', 'ru'), 'RU');
 
   assert.equal(format.shipClassLabel('en', '驱逐舰'), 'Destroyer');
   assert.equal(format.shipClassLabel('de', '航空母舰'), 'Flugzeugträger');
   assert.equal(format.shipClassLabel('es', '潜艇'), 'Submarino');
   assert.equal(format.shipClassLabel('zh-TW', '战列舰'), '戰列艦');
+  assert.equal(format.shipClassLabel('ru', '驱逐舰'), 'Эсминец');
+  assert.equal(format.shipClassLabel('ru', '航空母舰'), 'Авианосец');
   assert.equal(format.shipClassLabel('en', 'unknown-class'), 'Unknown type');
+  assert.equal(format.shipClassLabel('ru', 'unknown-class'), 'Неизвестный тип');
   assert.equal(format.tierNumeral(1), 'I');
   assert.equal(format.tierNumeral(4), 'IV');
   assert.equal(format.tierNumeral(8), 'VIII');
@@ -305,6 +507,8 @@ test('known maps, modes, regions and classes are translated but unknown ids stay
   assert.equal(format.tierLabel('zh-TW', 10), 'X 級');
   assert.equal(format.tierLabel('en', 11), 'Tier ★');
   assert.equal(format.tierLabel('en', null), 'Unknown tier');
+  assert.equal(format.tierLabel('ru', 10), 'Уровень X');
+  assert.equal(format.tierLabel('ru', null), 'Неизвестный уровень');
 });
 
 test('class ranking, grouping and sorting stay independent of display language', () => {
@@ -383,6 +587,9 @@ test('status notes and native errors localize at render time', () => {
     assert.ok(!/\p{Script=Han}/u.test(english), `${expected} leaked Han text`);
     const german = errors.localizeError('de', raw, 'generic');
     assert.ok(!/\p{Script=Han}/u.test(german));
+    const russian = errors.localizeError('ru', raw, 'generic');
+    assert.ok(russian.length > 0);
+    assert.ok(!/\p{Script=Han}/u.test(russian));
     const traditional = errors.localizeError('zh-TW', raw, 'generic');
     assert.ok(!traditional.includes('回放'), `${expected} used Simplified wording`);
     assert.equal(errors.localizeError('zh-CN', raw, 'generic'), raw);
@@ -395,6 +602,10 @@ test('status notes and native errors localize at render time', () => {
   assert.equal(
     errors.localizeError('de', 'unexpected failure', 'saveSettings'),
     i18n.t('de', 'error.saveSettings'),
+  );
+  assert.equal(
+    errors.localizeError('ru', 'unexpected failure', 'saveSettings'),
+    i18n.t('ru', 'error.saveSettings'),
   );
   assert.equal(errors.errorMessageKey('timeout'), 'error.timeout');
 });
@@ -448,6 +659,7 @@ test('retry copy names failed statistics requests in every locale', () => {
     ja: ['失敗した戦績を再取得', '失敗分を再取得'],
     de: ['Fehlgeschlagene Statistiken erneut abrufen', 'Fehler erneut'],
     es: ['Reintentar estadísticas fallidas', 'Repetir fallos'],
+    ru: ['Повторить неудачные запросы', 'Повторить'],
   };
   for (const [locale, [chartLabel, commandLabel]] of Object.entries(expected)) {
     const dictionary = messages.MESSAGES[locale];
@@ -462,69 +674,26 @@ test('retry copy names failed statistics requests in every locale', () => {
   assert.ok(messages.MESSAGES['zh-CN']['match.retryTitle'].includes('失败'));
 });
 
-test('region labels keep the client prefix and ru is Мир кораблей in every locale', () => {
+test('server labels are localized independently of client names', () => {
+  assert.equal(format.clientLabel('wargaming'), 'World of Warships');
+  assert.equal(format.clientLabel('lesta'), 'Мир кораблей');
   const expected = {
-    'zh-CN': {
-      asia: 'WoWs亚服',
-      eu: 'WoWs欧服',
-      na: 'WoWs美服',
-      ru: 'Мир кораблей',
-    },
-    'zh-TW': {
-      asia: 'WoWs亞服',
-      eu: 'WoWs歐服',
-      na: 'WoWs美服',
-      ru: 'Мир кораблей',
-    },
-    en: {
-      asia: 'WoWs Asia',
-      eu: 'WoWs Europe',
-      na: 'WoWs North America',
-      ru: 'Мир кораблей',
-    },
-    ja: {
-      asia: 'WoWs アジア',
-      eu: 'WoWs ヨーロッパ',
-      na: 'WoWs 北米',
-      ru: 'Мир кораблей',
-    },
-    de: {
-      asia: 'WoWs Asien',
-      eu: 'WoWs Europa',
-      na: 'WoWs Nordamerika',
-      ru: 'Мир кораблей',
-    },
-    es: {
-      asia: 'WoWs Asia',
-      eu: 'WoWs Europa',
-      na: 'WoWs Norteamérica',
-      ru: 'Мир кораблей',
-    },
+    en: { asia: 'Asia', eu: 'EU', na: 'NA', ru: 'RU' },
+    'zh-CN': { asia: '亚服', eu: '欧服', na: '美服', ru: '俄服' },
+    'zh-TW': { asia: '亞服', eu: '歐服', na: '美服', ru: '俄服' },
+    ja: { asia: 'アジア', eu: 'ヨーロッパ', na: '北米', ru: 'ロシア' },
+    de: { asia: 'Asien', eu: 'Europa', na: 'Nordamerika', ru: 'Russland' },
+    es: { asia: 'Asia', eu: 'Europa', na: 'Norteamérica', ru: 'Rusia' },
+    ru: { asia: 'Азия', eu: 'Европа', na: 'Северная Америка', ru: 'RU' },
   };
-  const forbidden = /俄服|Russia|Russland|Rusia|ロシア/;
   for (const locale of LOCALES) {
-    for (const region of ['asia', 'eu', 'na', 'ru']) {
-      assert.equal(
-        format.regionLabel(region, locale),
-        expected[locale][region],
-        `${locale} ${region}`,
-      );
-      assert.equal(
-        messages.MESSAGES[locale][`region.${region}`],
-        expected[locale][region],
-        `${locale} region.${region}`,
-      );
+    for (const [region, label] of Object.entries(expected[locale])) {
+      assert.equal(format.regionLabel(region, locale), label, `${locale} ${region}`);
+      assert.equal(messages.MESSAGES[locale][`region.${region}`], label);
     }
-    const dictionary = messages.MESSAGES[locale];
-    for (const [key, value] of Object.entries(dictionary)) {
-      assert.ok(
-        !forbidden.test(value),
-        `${locale} ${key} still uses old region wording: ${value}`,
-      );
-    }
+    const body = messages.MESSAGES[locale]['regionDialog.body'];
     assert.ok(
-      !dictionary['regionDialog.body'].includes('World of Warships') &&
-        !dictionary['regionDialog.body'].includes('Мир кораблей'),
+      !body.includes('World of Warships') && !body.includes('Мир кораблей'),
       `${locale} region dialog repeats the game name`,
     );
   }
@@ -567,6 +736,12 @@ test('settings copy names client type, auto detection and manual selection', () 
       auto: 'Detectar automáticamente',
       manual: 'Seleccionar manualmente',
       unknown: 'No detectado, se usa el cliente elegido manualmente',
+    },
+    ru: {
+      clientType: 'Тип клиента',
+      auto: 'Автоопределение',
+      manual: 'Выбрать вручную',
+      unknown: 'Не обнаружен, используется выбранный вручную клиент',
     },
   };
   const removed = [
@@ -644,6 +819,7 @@ test('network opt-in keeps actual lookup inputs and the settings toggle', () => 
     ja: ['ニックネーム', 'アカウント ID', '艦艇 ID', '設定からいつでも無効'],
     de: ['Nicknamen', 'Konto-IDs', 'Schiff-IDs', 'in den Einstellungen ausschalten'],
     es: ['apodos', 'ID de cuenta', 'ID de buque', 'Ajustes'],
+    ru: ['псевдонимы', 'ID аккаунта', 'ID корабля', 'настройках'],
   };
   for (const locale of LOCALES) {
     const body = messages.MESSAGES[locale]['optin.body'];
@@ -662,6 +838,7 @@ test('update copy covers every status and warns before installing', () => {
     ja: '終了します',
     de: 'geschlossen',
     es: 'se cerrará',
+    ru: 'закроется',
   };
   const unconfigured = {
     'zh-CN': '更新渠道尚未启用',
@@ -670,6 +847,7 @@ test('update copy covers every status and warns before installing', () => {
     ja: '更新チャネルは有効になっていません',
     de: 'Update-Kanal ist nicht aktiviert',
     es: 'El canal de actualizaciones no está activado',
+    ru: 'Канал обновлений не включён',
   };
   for (const locale of LOCALES) {
     const dictionary = messages.MESSAGES[locale];
@@ -711,6 +889,10 @@ test('the ship name list and project license use the current wording', () => {
     es: {
       heading: 'Nombres de buques',
       auto: 'Actualizar los nombres de buques al iniciar',
+    },
+    ru: {
+      heading: 'Названия кораблей',
+      auto: 'Обновлять список названий кораблей при запуске',
     },
   };
   for (const locale of LOCALES) {

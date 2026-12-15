@@ -1,7 +1,7 @@
 //! Ship catalog download, verification, and offline cache.
 //!
 //! Catalogs are downloaded only from the fixed public manifest endpoints for
-//! each replay client. Every archive is authenticated with SHA-256 before its
+//! each replay client. Every archive is checked against its SHA-256 digest before its
 //! single JSON member is decompressed in memory and validated. A validated
 //! catalog replaces the per-client cache atomically, and the previous cache is
 //! kept as a rollback copy until the replacement succeeds.
@@ -26,6 +26,7 @@ use sha2::{Digest, Sha256};
 use tomato_replay::Client;
 use zip::ZipArchive;
 
+use crate::progress::{ProgressScope, ProgressSink, ProgressTracker};
 use crate::ships::{self, ShipInfo};
 
 /// Version/date source used by a catalog lookup.
@@ -135,11 +136,9 @@ impl fmt::Display for CatalogError {
 
 impl std::error::Error for CatalogError {}
 
-const MANIFEST_HOST: &str = "dl.localizedkorabli.org";
-const MANIFEST_PATH: &str = "/tomatoradar/ships/";
+const ARCHIVE_BASE: &str = "https://dl.vulpestela.dev/openkorabli/tomatoradar/ships/";
 const CACHE_DIRECTORY: &str = "ship-catalog";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
-const MAX_REDIRECTS: usize = 3;
 const MAX_MANIFEST_BYTES: usize = 64 * 1024;
 const MAX_ARCHIVE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_CATALOG_BYTES: usize = 16 * 1024 * 1024;
@@ -171,8 +170,8 @@ fn client_key(client: Client) -> &'static str {
 
 fn manifest_url(client: Client) -> &'static str {
     match client {
-        Client::Wargaming => "https://dl.localizedkorabli.org/tomatoradar/ships/wg.json",
-        Client::Lesta => "https://dl.localizedkorabli.org/tomatoradar/ships/lesta.json",
+        Client::Wargaming => "https://ok-meta.vulpestela.dev/openkorabli/tomatoradar/ships/wg.json",
+        Client::Lesta => "https://ok-meta.vulpestela.dev/openkorabli/tomatoradar/ships/lesta.json",
     }
 }
 
@@ -192,7 +191,7 @@ fn other_member_name(client: Client) -> &'static str {
 
 /// A source of manifest and archive bytes.
 ///
-/// Production uses the fixed HTTPS host; tests and the `check_catalog` example
+/// Production uses the fixed HTTPS endpoints; tests and the `check_catalog` example
 /// use in-memory fixtures with the exact same validation and cache code.
 pub struct Downloader {
     kind: DownloaderKind,
@@ -212,7 +211,7 @@ impl Downloader {
     pub fn http() -> Result<Self, CatalogError> {
         let client = reqwest::Client::builder()
             .timeout(REQUEST_TIMEOUT)
-            .redirect(redirect_policy())
+            .redirect(reqwest::redirect::Policy::none())
             .user_agent(concat!("TomatoRadar/", env!("CARGO_PKG_VERSION")))
             .build()
             .map_err(|error| CatalogError::Network(error.to_string()))?;
@@ -232,6 +231,15 @@ impl Downloader {
     }
 
     async fn get(&self, url: &str, limit: usize) -> Result<Vec<u8>, CatalogError> {
+        self.get_observed(url, limit, None).await
+    }
+
+    async fn get_observed(
+        &self,
+        url: &str,
+        limit: usize,
+        progress: Option<(&ProgressSink, &ProgressScope)>,
+    ) -> Result<Vec<u8>, CatalogError> {
         match &self.kind {
             DownloaderKind::Fixtures(entries) => {
                 let data = entries
@@ -239,6 +247,13 @@ impl Downloader {
                     .ok_or_else(|| CatalogError::Network("离线目录样本缺少所需文件".to_owned()))?;
                 if data.len() > limit {
                     return Err(CatalogError::TooLarge("下载内容"));
+                }
+                if let Some((sink, scope)) = progress {
+                    let now = std::time::Instant::now();
+                    let mut tracker =
+                        ProgressTracker::new(scope, sink, Some(data.len() as u64), now);
+                    tracker.advance(now, data.len() as u64);
+                    tracker.complete(now);
                 }
                 Ok(data.clone())
             }
@@ -253,12 +268,22 @@ impl Downloader {
                         return Err(CatalogError::TooLarge("下载内容"));
                     }
                 }
+                let total = response.content_length();
+                let mut tracker = progress.map(|(sink, scope)| {
+                    ProgressTracker::new(scope, sink, total, std::time::Instant::now())
+                });
                 let mut data = Vec::new();
                 while let Some(chunk) = response.chunk().await.map_err(network_error)? {
                     if data.len().saturating_add(chunk.len()) > limit {
                         return Err(CatalogError::TooLarge("下载内容"));
                     }
                     data.extend_from_slice(&chunk);
+                    if let Some(tracker) = tracker.as_mut() {
+                        tracker.advance(std::time::Instant::now(), chunk.len() as u64);
+                    }
+                }
+                if let Some(tracker) = tracker.as_mut() {
+                    tracker.complete(std::time::Instant::now());
                 }
                 Ok(data)
             }
@@ -274,39 +299,6 @@ fn network_error(error: reqwest::Error) -> CatalogError {
     }
 }
 
-fn redirect_policy() -> reqwest::redirect::Policy {
-    reqwest::redirect::Policy::custom(|attempt| {
-        if attempt.previous().len() >= MAX_REDIRECTS {
-            attempt.error(io::Error::other("too many catalog redirects"))
-        } else if !trusted_host(attempt.url()) || !attempt.url().path().starts_with(MANIFEST_PATH) {
-            attempt.error(io::Error::other("catalog redirect left the fixed path"))
-        } else {
-            attempt.follow()
-        }
-    })
-}
-
-fn trusted_host(url: &reqwest::Url) -> bool {
-    url.scheme() == "https"
-        && url.host_str() == Some(MANIFEST_HOST)
-        && url.port_or_known_default() == Some(443)
-        && url.username().is_empty()
-        && url.password().is_none()
-}
-
-fn trusted_archive_url(raw: &str) -> Result<reqwest::Url, CatalogError> {
-    let url = reqwest::Url::parse(raw.trim()).map_err(|_| CatalogError::UntrustedUrl)?;
-    if !trusted_host(&url)
-        || !url.path().starts_with(MANIFEST_PATH)
-        || !url.path().ends_with(".zip")
-        || url.query().is_some()
-        || url.fragment().is_some()
-    {
-        return Err(CatalogError::UntrustedUrl);
-    }
-    Ok(url)
-}
-
 #[derive(Debug)]
 struct Manifest {
     version: String,
@@ -315,7 +307,7 @@ struct Manifest {
     sha256: String,
 }
 
-fn parse_manifest(bytes: &[u8]) -> Result<Manifest, CatalogError> {
+fn parse_manifest(client: Client, bytes: &[u8]) -> Result<Manifest, CatalogError> {
     let bytes = strip_bom(bytes);
     let value: Value = serde_json::from_slice(bytes)
         .map_err(|error| CatalogError::Manifest(format!("JSON 解析失败：{error}")))?;
@@ -327,14 +319,23 @@ fn parse_manifest(bytes: &[u8]) -> Result<Manifest, CatalogError> {
     let date = manifest_string(object, "shiplist_latest_date")?;
     validate_date(&date).map_err(|_| CatalogError::Manifest("日期格式无效".to_owned()))?;
     let archive_url = manifest_string(object, "shiplist_latest_url")?;
-    let archive_url = trusted_archive_url(&archive_url)?;
     let sha256 = manifest_string(object, "shiplist_latest_sha256")?;
     let sha256 = validate_sha256(&sha256)
         .ok_or_else(|| CatalogError::Manifest("SHA-256 格式无效".to_owned()))?;
+    // Both components are validated above. Bind the advertised object to
+    // this client and revision before downloading anything from R2.
+    let expected = format!(
+        "{ARCHIVE_BASE}{}/{version}-{}.zip",
+        client_key(client),
+        &sha256[..12]
+    );
+    if archive_url != expected {
+        return Err(CatalogError::UntrustedUrl);
+    }
     Ok(Manifest {
         version,
         date,
-        archive_url: archive_url.to_string(),
+        archive_url,
         sha256,
     })
 }
@@ -464,12 +465,42 @@ fn parse_ship(id: &str, value: &Value) -> Result<ShipInfo, CatalogError> {
     let object = value
         .as_object()
         .ok_or_else(|| CatalogError::InvalidCatalog(format!("舰艇 {id} 不是对象")))?;
+    let translations = object
+        .get("translations")
+        .and_then(Value::as_object)
+        .ok_or_else(|| {
+            CatalogError::InvalidCatalog(format!("舰艇 {id} 的 translations 必须是对象"))
+        })?;
+    let names = resolve_names(id, translations)?;
+    // The top-level name is the internal index used for game text lookups.
+    let internal = optional_string(object, "name")
+        .map_err(|()| CatalogError::InvalidCatalog(format!("舰艇 {id} 的 name 不是字符串")))?
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let name = names
+        .get("zh-CN")
+        .or_else(|| names.get("en"))
+        .map(String::as_str)
+        .or(internal)
+        .unwrap_or(id)
+        .to_owned();
     Ok(ShipInfo {
-        name: resolve_name(id, object)?,
+        name,
         class: resolve_class(object)?,
         tier: resolve_tier(object)?,
-        names: resolve_names(id, object)?,
+        names,
+        index: internal
+            .filter(|value| valid_ship_index(value))
+            .map(str::to_owned),
     })
+}
+
+fn valid_ship_index(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 32
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
 }
 
 fn validate_ship_id(id: &str) -> Result<(), CatalogError> {
@@ -481,53 +512,36 @@ fn validate_ship_id(id: &str) -> Result<(), CatalogError> {
     Ok(())
 }
 
-fn resolve_name(id: &str, object: &Map<String, Value>) -> Result<String, CatalogError> {
-    for key in ["name_zh-cn", "name_en-us", "name"] {
-        match optional_string(object, key)
-            .map_err(|()| CatalogError::InvalidCatalog(format!("舰艇 {id} 的 {key} 不是字符串")))?
-        {
-            Some(value) if !value.trim().is_empty() => return Ok(value.trim().to_owned()),
-            _ => {}
-        }
-    }
-    Ok(id.to_owned())
-}
-
-/// Reads the localized name fields into interface locale codes.
-///
-/// Only non-empty trimmed values are kept. Spanish prefers a Latin American
-/// name when the source ships one, because the interface has a single Spanish
-/// locale.
+/// Map archive language keys to the locale codes used by the UI and cache.
+/// Keep the map sparse. The publisher omits zh-tw when it equals zh-cn and
+/// ja-jp/de-de/ru-ru when they equal en-us. shipNameFor applies these defaults.
 fn resolve_names(
     id: &str,
-    object: &Map<String, Value>,
+    translations: &Map<String, Value>,
 ) -> Result<HashMap<String, String>, CatalogError> {
     let mut names = HashMap::new();
     for (locale, field) in [
-        ("zh-CN", "name_zh-cn"),
-        ("zh-TW", "name_zh-tw"),
-        ("en", "name_en-us"),
-        ("ja", "name_ja-jp"),
-        ("de", "name_de-de"),
+        ("zh-CN", "zh-cn"),
+        ("zh-TW", "zh-tw"),
+        ("en", "en-us"),
+        ("ja", "ja-jp"),
+        ("de", "de-de"),
+        ("ru", "ru-ru"),
+        ("es", "es-es"),
+        ("es", "es-mx"),
     ] {
-        if let Some(value) = optional_string(object, field)
-            .map_err(|()| CatalogError::InvalidCatalog(format!("舰艇 {id} 的 {field} 不是字符串")))?
+        if let Some(value) = optional_string(translations, field)
+            .map_err(|()| {
+                CatalogError::InvalidCatalog(format!(
+                    "舰艇 {id} 的 translations.{field} 不是字符串"
+                ))
+            })?
             .map(str::trim)
             .filter(|value| !value.is_empty())
         {
-            names.insert(locale.to_owned(), value.to_owned());
-        }
-    }
-    for field in ["name_es-es", "name_es-mx"] {
-        if names.contains_key("es") {
-            break;
-        }
-        if let Some(value) = optional_string(object, field)
-            .map_err(|()| CatalogError::InvalidCatalog(format!("舰艇 {id} 的 {field} 不是字符串")))?
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-        {
-            names.insert("es".to_owned(), value.to_owned());
+            names
+                .entry(locale.to_owned())
+                .or_insert_with(|| value.to_owned());
         }
     }
     Ok(names)
@@ -671,22 +685,26 @@ fn effective(config_dir: &Path, client: Client) -> EffectiveCatalog {
     ] {
         if let Some(record) = load_cache_record(&path) {
             if cache_is_fresh(client, &record) {
+                let mut ships = record.ships;
+                fill_ship_indexes(client, &mut ships);
                 return EffectiveCatalog {
                     info: CatalogInfo {
                         client,
                         version: record.version,
                         date: record.date,
-                        count: record.ships.len(),
+                        count: ships.len(),
                         source: CatalogSource::Cache,
                         digest: record.digest.clone(),
                     },
-                    ships: record.ships,
+                    ships,
                     digest: record.digest,
                 };
             }
         }
     }
     let bundled = ships::bundled(client);
+    let mut bundled_ships = bundled.ships.clone();
+    fill_ship_indexes(client, &mut bundled_ships);
     EffectiveCatalog {
         info: CatalogInfo {
             client,
@@ -696,8 +714,20 @@ fn effective(config_dir: &Path, client: Client) -> EffectiveCatalog {
             source: CatalogSource::Bundled,
             digest: None,
         },
-        ships: bundled.ships.clone(),
+        ships: bundled_ships,
         digest: None,
+    }
+}
+
+fn fill_ship_indexes(client: Client, ships: &mut HashMap<String, ShipInfo>) {
+    let game_client = match client {
+        Client::Wargaming => tomato_game_l10n::GameClient::Wargaming,
+        Client::Lesta => tomato_game_l10n::GameClient::Lesta,
+    };
+    for (id, ship) in ships.iter_mut() {
+        if ship.index.is_none() {
+            ship.index = tomato_game_l10n::bundled_ship_index(game_client, id).map(str::to_owned);
+        }
     }
 }
 
@@ -718,6 +748,15 @@ fn load_cache_record(path: &Path) -> Option<CacheRecord> {
     }
     let bytes = fs::read(path).ok()?;
     let mut record: CacheRecord = serde_json::from_slice(strip_bom(&bytes)).ok()?;
+    for ship in record.ships.values_mut() {
+        if ship
+            .index
+            .as_deref()
+            .is_some_and(|index| !valid_ship_index(index))
+        {
+            ship.index = None;
+        }
+    }
     // An older or hand-edited cache may carry a malformed digest. Dropping it
     // makes the next refresh download and verify the archive once instead of
     // trusting an unverifiable value.
@@ -825,6 +864,16 @@ pub async fn refresh(config_dir: &Path, client: Client) -> Result<CatalogInfo, C
     refresh_with(config_dir, client, &downloader).await
 }
 
+/// Same as [`refresh`], reporting real archive transfer progress.
+pub async fn refresh_progress(
+    config_dir: &Path,
+    client: Client,
+    progress: Option<&ProgressSink>,
+) -> Result<CatalogInfo, CatalogError> {
+    let downloader = Downloader::http()?;
+    refresh_with_progress(config_dir, client, &downloader, progress).await
+}
+
 /// Same as [`refresh`], but accepts an explicit byte source.
 ///
 /// This is used by offline tests and the `check_catalog` example while
@@ -838,12 +887,22 @@ pub async fn refresh_with(
     client: Client,
     downloader: &Downloader,
 ) -> Result<CatalogInfo, CatalogError> {
+    refresh_with_progress(config_dir, client, downloader, None).await
+}
+
+/// Same as [`refresh_with`], reporting real archive transfer progress.
+pub async fn refresh_with_progress(
+    config_dir: &Path,
+    client: Client,
+    downloader: &Downloader,
+    progress: Option<&ProgressSink>,
+) -> Result<CatalogInfo, CatalogError> {
     let _guard = refresh_lock(client).lock().await;
     let local = effective(config_dir, client);
     let manifest_bytes = downloader
         .get(manifest_url(client), MAX_MANIFEST_BYTES)
         .await?;
-    let manifest = parse_manifest(&manifest_bytes)?;
+    let manifest = parse_manifest(client, &manifest_bytes)?;
     let remote_date = validate_date(&manifest.date)?;
     let local_date = validate_date(&local.info.date).unwrap_or(0);
     let ordering = remote_date
@@ -863,8 +922,13 @@ pub async fn refresh_with(
     if !needs_archive {
         return Ok(local.info);
     }
+    let scope = ProgressScope::catalog(client);
     let archive = downloader
-        .get(&manifest.archive_url, MAX_ARCHIVE_BYTES)
+        .get_observed(
+            &manifest.archive_url,
+            MAX_ARCHIVE_BYTES,
+            progress.map(|sink| (sink, &scope)),
+        )
         .await?;
     verify_digest(&archive, &manifest.sha256)?;
     let member = extract_member(&archive, client, member_name(client))?;
@@ -915,21 +979,37 @@ mod tests {
     }
 
     #[test]
-    fn only_the_fixed_https_catalog_path_is_trusted() {
-        assert!(trusted_archive_url(
-            "https://dl.localizedkorabli.org/tomatoradar/ships/wg-abc.zip"
-        )
-        .is_ok());
-        assert!(
-            trusted_archive_url("http://dl.localizedkorabli.org/tomatoradar/ships/wg-abc.zip")
-                .is_err()
-        );
-        assert!(trusted_archive_url("https://evil.example/tomatoradar/ships/wg-abc.zip").is_err());
-        assert!(trusted_archive_url("https://dl.localizedkorabli.org/other/wg-abc.zip").is_err());
-        assert!(trusted_archive_url(
-            "https://dl.localizedkorabli.org/tomatoradar/ships/wg-abc.exe"
-        )
-        .is_err());
+    fn archive_path_is_bound_to_client_version_and_digest() {
+        let url =
+            "https://dl.vulpestela.dev/openkorabli/tomatoradar/ships/wg/15.11-abcdef012345.zip";
+        let manifest = |url: &str| {
+            serde_json::to_vec(&serde_json::json!({
+                "shiplist_latest_version": "15.11",
+                "shiplist_latest_date": "20261214",
+                "shiplist_latest_sha256": "ABCDEF0123456789".repeat(4),
+                "shiplist_latest_url": url,
+            }))
+            .unwrap()
+        };
+        assert!(parse_manifest(Client::Wargaming, &manifest(url)).is_ok());
+        assert!(matches!(
+            parse_manifest(Client::Lesta, &manifest(url)),
+            Err(CatalogError::UntrustedUrl)
+        ));
+        for other in [
+            url.replace("dl.", "ok-meta."),
+            url.replace("/openkorabli/", "/"),
+            url.replace("15.11", "15.12"),
+            url.replace("abcdef", "abcdee"),
+            url.replace("/wg/", "/wg/../wg/"),
+            format!("{url}?redirect=1"),
+            format!("{url}#fragment"),
+        ] {
+            assert!(matches!(
+                parse_manifest(Client::Wargaming, &manifest(&other)),
+                Err(CatalogError::UntrustedUrl)
+            ));
+        }
     }
 
     #[test]

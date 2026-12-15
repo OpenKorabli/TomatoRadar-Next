@@ -27,9 +27,9 @@
 </script>
 
 <div class="band-layer">
-  <div class="overlay" role="presentation" onclick={onCancel}></div>
+  <div class="overlay metro-overlay" role="presentation" onclick={onCancel}></div>
   <div
-    class="band"
+    class="band metro-panel"
     role="dialog"
     tabindex="-1"
     aria-modal="true"
@@ -37,7 +37,7 @@
     data-testid="optin"
   >
     <div class="band-text">
-      <h2 id="optin-title">{t(locale, 'optin.title')}</h2>
+      <h2 id="optin-title" class="metro-dialog-title">{t(locale, 'optin.title')}</h2>
       <p>
         {t(locale, 'optin.body', { region: regionLabel(region, locale) })}
       </p>
@@ -45,9 +45,9 @@
         <p class="band-error" role="alert">{error}</p>
       {/if}
     </div>
-    <div class="band-actions">
+    <div class="band-actions metro-dialog-actions">
       <button
-        class="ghost"
+        class="ghost metro-button"
         type="button"
         bind:this={cancelButton}
         onclick={onCancel}
@@ -57,7 +57,7 @@
         {t(locale, 'optin.cancel')}
       </button>
       <button
-        class="primary"
+        class="primary metro-button metro-primary"
         type="button"
         onclick={onConfirm}
         disabled={busy}
@@ -76,12 +76,6 @@
     z-index: 30;
   }
 
-  .overlay {
-    position: absolute;
-    inset: 0;
-    background: var(--overlay);
-  }
-
   .band {
     position: absolute;
     right: 0;
@@ -91,19 +85,12 @@
     align-items: flex-end;
     justify-content: space-between;
     gap: 32px;
-    padding: 26px max(30px, 6vw) 28px;
-    background: var(--surface);
+    padding: 22px max(30px, 6vw) 24px;
     border-top: 4px solid var(--info);
-    color: var(--text);
   }
 
-  h2 {
+  .band h2 {
     margin: 0 0 8px;
-    color: var(--text);
-    font-family: 'Segoe UI Light', 'Microsoft YaHei Light', 'Microsoft YaHei', sans-serif;
-    font-size: 30px;
-    font-weight: 300;
-    letter-spacing: 0.05em;
   }
 
   .band-text {
@@ -114,62 +101,19 @@
   .band-text p {
     margin: 0 0 6px;
     color: var(--text-secondary);
-    font-size: 11.5px;
-    line-height: 1.65;
+    font-size: 13px;
+    line-height: 1.6;
   }
 
-  .band-error {
-    margin-top: 10px !important;
+  .band-text .band-error {
+    margin-top: 10px;
     padding-left: 10px;
     border-left: 3px solid var(--error-border);
-    color: var(--error-text) !important;
+    color: var(--error-text);
   }
 
   .band-actions {
-    display: flex;
     flex: none;
-    gap: 10px;
-  }
-
-  .band-actions button {
-    height: 38px;
-    padding: 0 20px;
-    border: 1px solid;
-    font: inherit;
-    font-size: 12px;
-    letter-spacing: 0.04em;
-    cursor: pointer;
-  }
-
-  .ghost {
-    border-color: var(--control-border);
-    background: transparent;
-    color: var(--text);
-  }
-
-  .ghost:hover:not(:disabled) {
-    border-color: var(--text);
-    background: var(--surface-hover);
-  }
-
-  .primary {
-    border-color: var(--selected-border);
-    background: var(--selected-bg);
-    color: var(--selected-text);
-  }
-
-  .primary:hover:not(:disabled) {
-    background: var(--selected-bg-hover);
-  }
-
-  .band-actions button:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 3px;
-  }
-
-  .band-actions button:disabled {
-    opacity: 0.55;
-    cursor: wait;
   }
 
   @media (max-width: 1000px) {
@@ -180,13 +124,8 @@
       padding: 22px 24px 24px;
     }
 
-    h2 {
-      font-size: 24px;
-    }
-
     .band-actions {
       align-self: stretch;
-      justify-content: flex-end;
     }
   }
 </style>

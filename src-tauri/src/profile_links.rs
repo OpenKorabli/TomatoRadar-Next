@@ -199,8 +199,8 @@ pub fn open_in_default_browser(url: &str) -> Result<(), String> {
     let operation = wide("open");
     let target = wide(url);
     // SAFETY: both wide buffers are null-terminated and outlive the call. The
-    // URL is produced only by `profile_url`, so its scheme and host come from
-    // this module's fixed allowlist. The call uses the default "open" verb
+    // URL comes from the profile builder or a fixed feedback destination.
+    // The call uses the default "open" verb
     // without parameters, a working directory or a shell interpreter.
     let result = unsafe {
         ShellExecuteW(

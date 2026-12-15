@@ -6,6 +6,8 @@
  * settings inputs only persist values that pass the same checks.
  */
 
+import type { CloseBehavior } from './api';
+
 export const STABLE_MIN = 1;
 export const STABLE_MAX = 1_000_000;
 
@@ -66,4 +68,50 @@ export function normalizeCatalogUpdatesPreference(value: unknown): boolean {
  */
 export function normalizeRegionSelectedPreference(value: unknown): boolean {
   return value === true;
+}
+
+/**
+ * Normalizes the game-MO ship-name preference.
+ *
+ * The default is off so catalog names stay stable until the user opts in.
+ * Only an explicit boolean `true` enables it.
+ */
+export function normalizePreferGameShipNamesPreference(value: unknown): boolean {
+  return value === true;
+}
+
+/**
+ * Normalizes the optional automatic game text update preference.
+ *
+ * New installs and older files without the field check installed downloaded
+ * copies once a day. An explicit saved `false` stays off, and a damaged value
+ * never starts a download.
+ */
+export function normalizeGameTextAutoUpdatePreference(value: unknown): boolean {
+  return value === undefined ? true : value === true;
+}
+
+/**
+ * Normalizes the optional permanent dismissal of the download suggestion.
+ *
+ * Only an explicit saved `true` suppresses the suggestion; missing and
+ * damaged values keep asking after a directory selection while the language
+ * has no local or managed text.
+ */
+export function normalizeGameTextPromptDismissedPreference(
+  value: unknown,
+): boolean {
+  return value === true;
+}
+
+/**
+ * Normalizes the persisted main-window close behavior.
+ *
+ * Missing, older and damaged values ask on every close, which keeps the
+ * default safe and never hides a window without the user's explicit choice.
+ */
+export function normalizeCloseBehaviorPreference(
+  value: unknown,
+): CloseBehavior {
+  return value === 'tray' || value === 'exit' ? value : 'ask';
 }

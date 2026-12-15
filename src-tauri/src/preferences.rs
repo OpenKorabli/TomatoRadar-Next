@@ -34,6 +34,21 @@ pub enum Language {
     De,
     #[serde(rename = "es")]
     Es,
+    #[serde(rename = "ru")]
+    Ru,
+}
+
+/// What an ordinary close request of the main window does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum CloseBehavior {
+    /// Show the localized close choice above the current interface.
+    #[default]
+    Ask,
+    /// Hide to the native tray when it is available.
+    Tray,
+    /// Exit the application without asking.
+    Exit,
 }
 
 /// User-visible settings persisted between sessions.
@@ -52,6 +67,9 @@ pub struct Preferences {
     /// Game root or replay folder used by automatic monitoring.
     #[serde(default)]
     pub game_root: Option<String>,
+    /// Saved choices, including the active folder from older settings.
+    #[serde(default)]
+    pub saved_game_roots: Vec<String>,
     /// Whether automatic monitoring should run.
     #[serde(default)]
     pub monitor_enabled: bool,
@@ -145,6 +163,53 @@ pub struct Preferences {
         deserialize_with = "deserialize_language"
     )]
     pub language: Language,
+    /// Language used for map names, modes, ship names and ship class terms.
+    ///
+    /// `auto` follows the resolved interface language. Older files without
+    /// this field, and unknown values, load as `auto` without discarding any
+    /// other preference.
+    #[serde(
+        default = "default_language",
+        deserialize_with = "deserialize_language"
+    )]
+    pub game_language: Language,
+    /// Whether game MO ship names are preferred over the ship catalog.
+    ///
+    /// Fresh installs and older files without this field keep the catalog
+    /// names. A damaged value also falls back to off without discarding the
+    /// rest of the file.
+    #[serde(
+        default = "default_prefer_game_ship_names",
+        deserialize_with = "deserialize_prefer_game_ship_names"
+    )]
+    pub prefer_game_ship_names: bool,
+    /// Whether installed downloaded game text copies update automatically.
+    ///
+    /// New installs and older files without this field keep automatic checks
+    /// on. An explicit saved `false` is preserved, and a damaged value stays
+    /// off so it cannot start a network request.
+    #[serde(
+        default = "default_game_text_auto_update",
+        deserialize_with = "deserialize_game_text_auto_update"
+    )]
+    pub game_text_auto_update: bool,
+    /// Whether the one-time download suggestion was permanently dismissed.
+    ///
+    /// Missing and damaged values keep the suggestion enabled.
+    #[serde(
+        default = "default_game_text_prompt_dismissed",
+        deserialize_with = "deserialize_game_text_prompt_dismissed"
+    )]
+    pub game_text_prompt_dismissed: bool,
+    /// What an ordinary main-window close request does.
+    ///
+    /// Missing, older and damaged values load as `ask` without discarding the
+    /// rest of the file.
+    #[serde(
+        default = "default_close_behavior",
+        deserialize_with = "deserialize_close_behavior"
+    )]
+    pub close_behavior: CloseBehavior,
 }
 
 impl Default for Preferences {
@@ -153,6 +218,7 @@ impl Default for Preferences {
             client: default_client(),
             region: default_region(),
             game_root: None,
+            saved_game_roots: Vec::new(),
             monitor_enabled: false,
             network_enabled: default_network_enabled(),
             auto_check_updates: default_auto_check_updates(),
@@ -164,6 +230,11 @@ impl Default for Preferences {
             ship_stable_battles: default_ship_stable(),
             theme: default_theme(),
             language: default_language(),
+            game_language: default_language(),
+            prefer_game_ship_names: default_prefer_game_ship_names(),
+            game_text_auto_update: default_game_text_auto_update(),
+            game_text_prompt_dismissed: default_game_text_prompt_dismissed(),
+            close_behavior: default_close_behavior(),
         }
     }
 }
@@ -186,6 +257,52 @@ fn default_auto_check_updates() -> bool {
 
 fn default_catalog_updates() -> bool {
     true
+}
+
+fn default_game_text_auto_update() -> bool {
+    true
+}
+
+fn default_game_text_prompt_dismissed() -> bool {
+    false
+}
+
+fn default_close_behavior() -> CloseBehavior {
+    CloseBehavior::Ask
+}
+
+/// Reads a stored close behavior without letting one bad value reset the
+/// whole file. Only the three fixed values are accepted.
+fn deserialize_close_behavior<'de, D>(deserializer: D) -> Result<CloseBehavior, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(match value.as_str() {
+        Some("tray") => CloseBehavior::Tray,
+        Some("exit") => CloseBehavior::Exit,
+        _ => CloseBehavior::Ask,
+    })
+}
+
+/// Missing field keeps automatic game text updates on; a non-boolean value
+/// stays off so a damaged preference cannot start a download.
+fn deserialize_game_text_auto_update<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value.as_bool().unwrap_or(false))
+}
+
+/// Missing or damaged dismissal markers keep asking after a directory
+/// selection. Only an explicit `true` dismisses the suggestion.
+fn deserialize_game_text_prompt_dismissed<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value.as_bool().unwrap_or(false))
 }
 
 /// Reads an explicit catalog-update flag. A missing field uses the on default,
@@ -318,6 +435,20 @@ fn default_language() -> Language {
     Language::Auto
 }
 
+fn default_prefer_game_ship_names() -> bool {
+    false
+}
+
+/// Reads the optional game-ship-name preference without discarding the rest
+/// of the file when the value has the wrong type.
+fn deserialize_prefer_game_ship_names<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value.as_bool().unwrap_or(false))
+}
+
 /// Reads a stored theme without letting one bad value reset the whole file.
 fn deserialize_theme<'de, D>(deserializer: D) -> Result<Theme, D::Error>
 where
@@ -343,6 +474,7 @@ where
         Some("ja") => Language::Ja,
         Some("de") => Language::De,
         Some("es") => Language::Es,
+        Some("ru") => Language::Ru,
         _ => Language::Auto,
     })
 }
@@ -373,6 +505,10 @@ pub fn load(config_dir: &Path) -> Preferences {
         Err(_) => offline_defaults(),
     };
     preferences.region = normalize_wg_region(preferences.region);
+    crate::directories::normalize_saved(
+        &mut preferences.saved_game_roots,
+        preferences.game_root.as_deref(),
+    );
     preferences
 }
 
@@ -380,6 +516,7 @@ fn offline_defaults() -> Preferences {
     Preferences {
         network_enabled: false,
         catalog_updates: false,
+        game_text_auto_update: false,
         ..Preferences::default()
     }
 }
@@ -388,6 +525,10 @@ fn offline_defaults() -> Preferences {
 pub fn save(config_dir: &Path, preferences: &Preferences) -> Result<(), String> {
     let mut normalized = preferences.clone();
     normalized.region = normalize_wg_region(normalized.region);
+    crate::directories::normalize_saved(
+        &mut normalized.saved_game_roots,
+        normalized.game_root.as_deref(),
+    );
     normalized.account_stable_battles =
         normalize_stable(normalized.account_stable_battles, default_account_stable());
     normalized.ship_stable_battles =
@@ -424,6 +565,7 @@ mod tests {
             client: Client::Lesta,
             region: Region::Eu,
             game_root: Some("C:\\Games\\replays".to_owned()),
+            saved_game_roots: vec![r"C:\Games\replays".into(), r"D:\Korabli".into()],
             monitor_enabled: true,
             network_enabled: true,
             auto_check_updates: false,
@@ -435,6 +577,11 @@ mod tests {
             ship_stable_battles: 120,
             theme: Theme::Light,
             language: Language::ZhTw,
+            game_language: Language::Ru,
+            prefer_game_ship_names: true,
+            game_text_auto_update: false,
+            game_text_prompt_dismissed: true,
+            close_behavior: CloseBehavior::Tray,
         };
         save(&directory, &preferences).expect("save preferences");
         assert_eq!(load(&directory), preferences);
@@ -472,6 +619,7 @@ mod tests {
         assert_eq!(defaults.region, Region::Asia);
         assert_eq!(defaults.theme, Theme::Dark);
         assert_eq!(defaults.language, Language::Auto);
+        assert_eq!(defaults.game_language, Language::Auto);
         let _ = fs::remove_dir_all(&directory);
     }
 
@@ -613,6 +761,7 @@ mod tests {
         assert_eq!(loaded.client, Client::Lesta);
         assert_eq!(loaded.region, Region::Eu);
         assert_eq!(loaded.game_root.as_deref(), Some("C:\\Games\\replays"));
+        assert_eq!(loaded.saved_game_roots, [r"C:\Games\replays"]);
         assert!(loaded.monitor_enabled);
         assert!(loaded.network_enabled);
         assert!(loaded.catalog_updates);
@@ -652,6 +801,7 @@ mod tests {
             (Language::Ja, "ja"),
             (Language::De, "de"),
             (Language::Es, "es"),
+            (Language::Ru, "ru"),
         ] {
             let directory = temp_dir(&format!("language-{tag}"));
             let preferences = Preferences {
@@ -667,6 +817,124 @@ mod tests {
             assert_eq!(load(&directory).language, language);
             let _ = fs::remove_dir_all(&directory);
         }
+    }
+
+    #[test]
+    fn every_game_language_round_trips_and_serializes_its_tag() {
+        for (language, tag) in [
+            (Language::Auto, "auto"),
+            (Language::ZhCn, "zh-CN"),
+            (Language::ZhTw, "zh-TW"),
+            (Language::En, "en"),
+            (Language::Ja, "ja"),
+            (Language::De, "de"),
+            (Language::Es, "es"),
+            (Language::Ru, "ru"),
+        ] {
+            let directory = temp_dir(&format!("game-language-{tag}"));
+            let preferences = Preferences {
+                language: Language::ZhCn,
+                game_language: language,
+                ..Preferences::default()
+            };
+            save(&directory, &preferences).expect("save game language");
+            let raw = fs::read_to_string(directory.join(FILE_NAME)).expect("read preferences");
+            assert!(
+                raw.contains(&format!("\"gameLanguage\": \"{tag}\"")),
+                "{tag}: {raw}"
+            );
+            let loaded = load(&directory);
+            assert_eq!(loaded.game_language, language);
+            assert_eq!(loaded.language, Language::ZhCn);
+            let _ = fs::remove_dir_all(&directory);
+        }
+    }
+
+    #[test]
+    fn missing_or_invalid_game_language_falls_back_without_losing_other_preferences() {
+        let directory = temp_dir("invalid-game-language");
+        fs::write(
+            directory.join(FILE_NAME),
+            br#"{
+                "client": "lesta",
+                "region": "na",
+                "networkEnabled": true,
+                "theme": "light",
+                "language": "ru"
+            }"#,
+        )
+        .expect("write legacy preferences");
+        let loaded = load(&directory);
+        assert_eq!(loaded.language, Language::Ru);
+        assert_eq!(loaded.game_language, Language::Auto);
+        assert_eq!(loaded.client, Client::Lesta);
+        assert_eq!(loaded.region, Region::Na);
+        assert_eq!(loaded.theme, Theme::Light);
+        assert!(loaded.network_enabled);
+
+        fs::write(
+            directory.join(FILE_NAME),
+            br#"{"client":"lesta","region":"eu","networkEnabled":true,"language":"de","gameLanguage":"fr-FR"}"#,
+        )
+        .expect("write invalid game language");
+        let loaded = load(&directory);
+        assert_eq!(loaded.language, Language::De);
+        assert_eq!(loaded.game_language, Language::Auto);
+        assert_eq!(loaded.client, Client::Lesta);
+        assert_eq!(loaded.region, Region::Eu);
+        assert!(loaded.network_enabled);
+
+        fs::write(
+            directory.join(FILE_NAME),
+            br#"{"client":"wargaming","region":"asia","gameLanguage":12}"#,
+        )
+        .expect("write invalid game language type");
+        let loaded = load(&directory);
+        assert_eq!(loaded.game_language, Language::Auto);
+        assert_eq!(loaded.client, Client::Wargaming);
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn prefer_game_ship_names_defaults_off_and_round_trips() {
+        let defaults = Preferences::default();
+        assert!(!defaults.prefer_game_ship_names);
+        let directory = temp_dir("prefer-game-ship-names");
+        let preferences = Preferences {
+            prefer_game_ship_names: true,
+            ..Preferences::default()
+        };
+        save(&directory, &preferences).expect("save preference");
+        let raw = fs::read_to_string(directory.join(FILE_NAME)).expect("read preferences");
+        assert!(raw.contains("\"preferGameShipNames\": true"), "{raw}");
+        assert_eq!(load(&directory), preferences);
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn missing_or_invalid_prefer_game_ship_names_stays_off() {
+        let directory = temp_dir("invalid-prefer-game-ship-names");
+        fs::write(
+            directory.join(FILE_NAME),
+            br#"{"client":"lesta","region":"eu","networkEnabled":true,"language":"de"}"#,
+        )
+        .expect("write legacy preferences");
+        let loaded = load(&directory);
+        assert!(!loaded.prefer_game_ship_names);
+        assert_eq!(loaded.language, Language::De);
+        assert_eq!(loaded.region, Region::Eu);
+
+        fs::write(
+            directory.join(FILE_NAME),
+            br#"{"client":"lesta","region":"na","networkEnabled":true,"language":"ru","preferGameShipNames":"yes"}"#,
+        )
+        .expect("write invalid preference");
+        let loaded = load(&directory);
+        assert!(!loaded.prefer_game_ship_names);
+        assert_eq!(loaded.language, Language::Ru);
+        assert_eq!(loaded.region, Region::Na);
+        assert!(loaded.network_enabled);
+        let _ = fs::remove_dir_all(&directory);
     }
 
     #[test]
@@ -692,6 +960,7 @@ mod tests {
         assert_eq!(loaded.client, Client::Lesta);
         assert_eq!(loaded.region, Region::Na);
         assert_eq!(loaded.game_root.as_deref(), Some("C:\\Games\\replays"));
+        assert_eq!(loaded.saved_game_roots, [r"C:\Games\replays"]);
         assert!(loaded.monitor_enabled);
         assert!(loaded.network_enabled);
         assert!(loaded.catalog_updates);
@@ -944,6 +1213,137 @@ mod tests {
         assert!(!loaded.region_selected);
         assert_eq!(loaded.region, Region::Eu);
         assert!(loaded.network_enabled);
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn game_text_defaults_are_auto_update_on_and_prompt_enabled() {
+        let defaults = Preferences::default();
+        assert!(defaults.game_text_auto_update);
+        assert!(!defaults.game_text_prompt_dismissed);
+
+        let directory = temp_dir("game-text-legacy");
+        fs::write(
+            directory.join(FILE_NAME),
+            br#"{"client":"lesta","region":"ru","networkEnabled":false,"language":"ru"}"#,
+        )
+        .expect("write older preferences");
+        let loaded = load(&directory);
+        assert!(loaded.game_text_auto_update);
+        assert!(!loaded.game_text_prompt_dismissed);
+        assert_eq!(loaded.language, Language::Ru);
+        assert!(!loaded.network_enabled);
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn game_text_auto_update_and_prompt_dismissal_round_trip() {
+        let directory = temp_dir("game-text-round-trip");
+        let preferences = Preferences {
+            game_text_auto_update: false,
+            game_text_prompt_dismissed: true,
+            ..Preferences::default()
+        };
+        save(&directory, &preferences).expect("save game text preferences");
+        let raw = fs::read_to_string(directory.join(FILE_NAME)).expect("read preferences");
+        assert!(raw.contains("\"gameTextAutoUpdate\": false"), "{raw}");
+        assert!(raw.contains("\"gameTextPromptDismissed\": true"), "{raw}");
+        let loaded = load(&directory);
+        assert!(!loaded.game_text_auto_update);
+        assert!(loaded.game_text_prompt_dismissed);
+        assert_eq!(loaded, preferences);
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn damaged_game_text_preferences_stay_safe_and_keep_other_fields() {
+        let directory = temp_dir("game-text-damaged");
+        fs::write(
+            directory.join(FILE_NAME),
+            br#"{"client":"wargaming","region":"na","networkEnabled":true,"language":"de","gameTextAutoUpdate":"yes","gameTextPromptDismissed":"yes"}"#,
+        )
+        .expect("write damaged game text preferences");
+        let loaded = load(&directory);
+        assert!(!loaded.game_text_auto_update);
+        assert!(!loaded.game_text_prompt_dismissed);
+        assert_eq!(loaded.language, Language::De);
+        assert_eq!(loaded.region, Region::Na);
+        assert!(loaded.network_enabled);
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn unreadable_preferences_disable_automatic_game_text_network_checks() {
+        let directory = temp_dir("game-text-corrupt");
+        fs::write(directory.join(FILE_NAME), b"{not json").expect("write corrupt preferences");
+        let loaded = load(&directory);
+        assert!(!loaded.game_text_auto_update);
+        assert!(!loaded.network_enabled);
+        assert!(!loaded.catalog_updates);
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn close_behavior_defaults_to_ask_for_missing_preferences() {
+        assert_eq!(Preferences::default().close_behavior, CloseBehavior::Ask);
+        let directory = temp_dir("close-legacy");
+        fs::write(
+            directory.join(FILE_NAME),
+            br#"{"client":"lesta","region":"eu","networkEnabled":true,"language":"de","theme":"light"}"#,
+        )
+        .expect("write legacy preferences");
+        let loaded = load(&directory);
+        assert_eq!(loaded.close_behavior, CloseBehavior::Ask);
+        assert_eq!(loaded.client, Client::Lesta);
+        assert_eq!(loaded.region, Region::Eu);
+        assert_eq!(loaded.language, Language::De);
+        assert_eq!(loaded.theme, Theme::Light);
+        assert!(loaded.network_enabled);
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn close_behavior_round_trips_each_fixed_value() {
+        for (behavior, tag) in [
+            (CloseBehavior::Ask, "ask"),
+            (CloseBehavior::Tray, "tray"),
+            (CloseBehavior::Exit, "exit"),
+        ] {
+            let directory = temp_dir(&format!("close-{tag}"));
+            let preferences = Preferences {
+                close_behavior: behavior,
+                language: Language::Ja,
+                ..Preferences::default()
+            };
+            save(&directory, &preferences).expect("save close preference");
+            let raw = fs::read_to_string(directory.join(FILE_NAME)).expect("read preferences");
+            assert!(
+                raw.contains(&format!("\"closeBehavior\": \"{tag}\"")),
+                "{tag}: {raw}"
+            );
+            let loaded = load(&directory);
+            assert_eq!(loaded.close_behavior, behavior);
+            assert_eq!(loaded.language, Language::Ja);
+            let _ = fs::remove_dir_all(&directory);
+        }
+    }
+
+    #[test]
+    fn malformed_close_behavior_falls_back_to_ask_and_keeps_other_preferences() {
+        let directory = temp_dir("close-malformed");
+        for damaged in [
+            "{\"client\":\"lesta\",\"region\":\"na\",\"networkEnabled\":true,\"closeBehavior\":\"minimize\"}",
+            "{\"client\":\"lesta\",\"region\":\"na\",\"networkEnabled\":true,\"closeBehavior\":7}",
+            "{\"client\":\"lesta\",\"region\":\"na\",\"networkEnabled\":true,\"closeBehavior\":null}",
+            "{\"client\":\"lesta\",\"region\":\"na\",\"networkEnabled\":true,\"closeBehavior\":\"exit \"}",
+        ] {
+            fs::write(directory.join(FILE_NAME), damaged).expect("write damaged preferences");
+            let loaded = load(&directory);
+            assert_eq!(loaded.close_behavior, CloseBehavior::Ask, "{damaged}");
+            assert_eq!(loaded.client, Client::Lesta);
+            assert_eq!(loaded.region, Region::Na);
+            assert!(loaded.network_enabled);
+        }
         let _ = fs::remove_dir_all(&directory);
     }
 }

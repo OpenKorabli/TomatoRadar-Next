@@ -51,6 +51,8 @@ export function normalizeLocale(value: unknown): Locale | null {
       return 'de';
     case 'es':
       return 'es';
+    case 'ru':
+      return 'ru';
     default:
       return null;
   }
@@ -86,6 +88,21 @@ export function resolveLanguage(
   return 'en';
 }
 
+/**
+ * Resolves the game-side locale used for map names, modes, ship names and
+ * ship class terms.
+ *
+ * `auto` follows the already resolved interface locale, while every explicit
+ * choice stays independent of the interface language.
+ */
+export function resolveGameLanguage(
+  preference: unknown,
+  interfaceLocale: Locale,
+): Locale {
+  const normalized = normalizeLanguagePreference(preference);
+  return normalized === 'auto' ? interfaceLocale : normalized;
+}
+
 /** Replaces named `{placeholders}`. Unknown placeholders stay visible. */
 export function interpolate(
   template: string,
@@ -107,10 +124,25 @@ export function t(
   return interpolate(MESSAGES[locale][key], parameters);
 }
 
+const pluralRules = new Map<string, Intl.PluralRules>();
+
+function pluralRule(locale: Locale): Intl.PluralRules {
+  const cached = pluralRules.get(locale);
+  if (cached) {
+    return cached;
+  }
+  const rule = new Intl.PluralRules(locale);
+  pluralRules.set(locale, rule);
+  return rule;
+}
+
 /**
- * Chooses a singular or plural message for the few counted nouns that need
- * it. Chinese and Japanese dictionaries provide the same wording in both
- * slots, which keeps every language on one contract.
+ * Chooses a plural message for every counted noun.
+ *
+ * The plural category comes from `Intl.PluralRules`, so Russian picks its
+ * one, few and many forms for counts such as 1, 2, 5, 11 and 21. The `…Few`
+ * key is derived from the many key; languages without a few form keep using
+ * their one and many wording.
  */
 export function tPlural(
   locale: Locale,
@@ -119,7 +151,17 @@ export function tPlural(
   manyKey: MessageKey,
   parameters: Readonly<Record<string, string | number>> = {},
 ): string {
-  return t(locale, count === 1 ? oneKey : manyKey, parameters);
+  const category = pluralRule(locale).select(count);
+  if (category === 'one') {
+    return t(locale, oneKey, parameters);
+  }
+  if (category === 'few') {
+    const fewKey = `${manyKey}Few` as MessageKey;
+    if (Object.prototype.hasOwnProperty.call(MESSAGES[locale], fewKey)) {
+      return t(locale, fewKey, parameters);
+    }
+  }
+  return t(locale, manyKey, parameters);
 }
 
 /** Endonym shown in selectors, independent of the active language. */

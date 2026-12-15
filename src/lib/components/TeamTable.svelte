@@ -1,18 +1,23 @@
 <script lang="ts">
+  import ClanTag from './ClanTag.svelte';
   import {
     formatDamage,
     formatNumber,
     formatRate,
-    shipClassLabel,
     tierNumeral,
   } from '../format';
-  import type { Preferences } from '../api';
+  import type { GameTextResponse, Preferences } from '../api';
+  import {
+    gameClassLabel,
+    gamePlayerLabel,
+    gameShipLabel,
+    gameSortText,
+  } from '../game-text';
   import {
     damageTone,
     winRateTone,
   } from '../grade';
   import { t, type Locale } from '../i18n';
-  import { shipNameFor } from '../ship-names';
   import {
     metricBattles,
     metricDamage,
@@ -34,6 +39,8 @@
 
   let {
     locale,
+    gameLocale,
+    gameText,
     title,
     tone,
     preferences,
@@ -48,6 +55,8 @@
     onRowContext,
   }: {
     locale: Locale;
+    gameLocale: Locale;
+    gameText: GameTextResponse;
     title: string;
     tone: 'ally' | 'enemy';
     preferences: Preferences;
@@ -73,7 +82,9 @@
       ? { key: 'default', direction: 'desc' }
       : sort,
   );
-  const sorted = $derived(sortRows(rows, effectiveSort, metric, locale));
+  const sorted = $derived(
+    sortRows(rows, effectiveSort, metric, gameLocale, gameSortText(gameText)),
+  );
   const metrics = $derived(teamMetrics(rows, metric));
 
   function ariaSort(key: SortKey): 'ascending' | 'descending' | 'none' {
@@ -114,7 +125,7 @@
 
   function shipLabel(row: Row): string {
     return (
-      shipNameFor(row.ship, locale) ??
+      gameShipLabel(gameText, row.ship, row.player.shipId, gameLocale) ??
       row.player.shipId ??
       t(locale, 'match.unknownShip')
     );
@@ -335,7 +346,9 @@
           >
             <td class="player-cell">
               <div class="cell-inner">
-                <span class="player-name">{row.player.name}</span>
+                <span class="player-name"
+                  ><ClanTag {row} />{gamePlayerLabel(gameText, row.player.name, row.bot)}</span
+                >
                 {#if row.self}<span class="tag tag-self"
                     >{t(locale, 'table.tagSelf')}</span
                   >{/if}
@@ -353,8 +366,8 @@
                   <span
                     class="ship-class-icon"
                     role="img"
-                    title={shipClassLabel(locale, row.ship.class)}
-                    aria-label={shipClassLabel(locale, row.ship.class)}
+                    title={gameClassLabel(gameText, gameLocale, row.ship.class)}
+                    aria-label={gameClassLabel(gameText, gameLocale, row.ship.class)}
                     data-testid="ship-class-icon"
                     data-class={classKey}
                   >

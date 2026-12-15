@@ -13,17 +13,26 @@
   } from '../chart';
   import { formatPercent, formatRate, tierNumeral } from '../format';
   import { t, type Locale } from '../i18n';
-  import { shipNameFor } from '../ship-names';
+  import {
+    gameClassLabel,
+    gamePlayerLabel,
+    gameShipLabel,
+  } from '../game-text';
+  import type { GameTextResponse } from '../api';
   import type { MetricSet, Row } from '../stats';
 
   let {
     locale,
+    gameLocale,
+    gameText,
     mode,
     metric,
     allies,
     enemies,
   }: {
     locale: Locale;
+    gameLocale: Locale;
+    gameText: GameTextResponse;
     mode: ChartMode;
     metric: MetricSet;
     allies: Row[];
@@ -61,8 +70,12 @@
     if (mode.startsWith('bars')) {
       return {
         kind: 'bars' as const,
-        allies: barPlot(allies, metric, barOrder, locale),
-        enemies: barPlot(enemies, metric, barOrder, locale),
+        allies: barPlot(allies, metric, barOrder, gameLocale, locale, (className) =>
+          gameClassLabel(gameText, gameLocale, className),
+        ),
+        enemies: barPlot(enemies, metric, barOrder, gameLocale, locale, (className) =>
+          gameClassLabel(gameText, gameLocale, className),
+        ),
       };
     }
     return {
@@ -186,7 +199,7 @@
   }
 
   function pointDetail(row: Row): string {
-    const name = shipNameFor(row.ship, locale);
+    const name = gameShipLabel(gameText, row.ship, row.player.shipId, gameLocale);
     if (!row.ship || name === null) {
       return row.player.shipId ?? t(locale, 'chart.unknownShip');
     }
@@ -414,7 +427,7 @@
       <span class="tip-title"
         >{t(locale, 'chart.tipTitle', {
           team: focusedTeam,
-          name: focused.row.player.name,
+          name: gamePlayerLabel(gameText, focused.row.player.name, focused.row.bot),
         })}</span
       >
       <span class="tip-detail">{pointDetail(focused.row)}</span>

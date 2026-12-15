@@ -6,14 +6,14 @@ use crate::arena::{self, ArenaMeta};
 use crate::binary;
 use crate::msgpack;
 use crate::{
-    Client, Hints, Player, Relation, ReplayError, Roster, MAX_BLOCKS, MAX_BLOCK_BYTES,
+    Clan, Client, Hints, Player, Relation, ReplayError, Roster, MAX_BLOCKS, MAX_BLOCK_BYTES,
     MAX_DECOMPRESSED_BLOCK, MAX_INFLATE_ATTEMPTS, MAX_MAGIC_CANDIDATES, MAX_PLAYERS,
     MAX_TOTAL_DECOMPRESSED,
 };
 
 pub(crate) fn parse(data: &[u8], hints: &Hints) -> Result<Roster, ReplayError> {
     if arena::looks_like_json(data) {
-        return arena::parse_arena_json(data, Client::Lesta, hints);
+        return arena::parse_arena_json(data, Client::Lesta, hints, None);
     }
 
     match locate_header(data) {
@@ -309,6 +309,13 @@ fn parse_public_info(block: &[u8]) -> Result<Vec<Player>, ReplayError> {
             values.first().and_then(arena::json_signed_id_value)
         };
         players.push(Player {
+            clan: values[3].as_str().and_then(|tag| {
+                Clan::from_fields(
+                    tag,
+                    arena::json_i64_value(&values[2]),
+                    arena::json_i64_value(&values[4]),
+                )
+            }),
             name: name.to_owned(),
             ship_id,
             account_id,
@@ -329,6 +336,9 @@ fn parse_public_info(block: &[u8]) -> Result<Vec<Player>, ReplayError> {
 #[derive(Debug, Default)]
 struct RawRecord {
     id: Option<i64>,
+    clan_tag: Option<String>,
+    clan_id: Option<i64>,
+    clan_color: Option<i64>,
     human_name: Option<String>,
     bot_name: Option<String>,
     legacy_name: Option<String>,
@@ -358,6 +368,9 @@ impl RawRecord {
             let value = &fields[1];
             match key {
                 0 => record.id = value_i64(value),
+                6 => record.clan_color = value_i64(value),
+                7 => record.clan_id = value_i64(value),
+                8 => record.clan_tag = text_value(value),
                 25 => {
                     if let Some(name) = text_value(value) {
                         record.bot_name = Some(name);
@@ -415,6 +428,8 @@ impl RawRecord {
                 _ => {}
             }
         }
+        record.recognized |=
+            record.clan_tag.is_some() || record.clan_id.is_some() || record.clan_color.is_some();
         record
     }
 }
@@ -422,6 +437,9 @@ impl RawRecord {
 #[derive(Debug)]
 struct Candidate {
     id: i64,
+    clan_tag: Option<String>,
+    clan_id: Option<i64>,
+    clan_color: Option<i64>,
     human_name: Option<String>,
     bot_name: Option<String>,
     legacy_name: Option<String>,
@@ -438,6 +456,9 @@ impl Candidate {
     fn new(id: i64) -> Self {
         Self {
             id,
+            clan_tag: None,
+            clan_id: None,
+            clan_color: None,
             human_name: None,
             bot_name: None,
             legacy_name: None,
@@ -452,6 +473,11 @@ impl Candidate {
     }
 
     fn merge(&mut self, raw: RawRecord) {
+        if raw.clan_tag.is_some() {
+            self.clan_tag = raw.clan_tag;
+        }
+        self.clan_id = raw.clan_id.or(self.clan_id);
+        self.clan_color = raw.clan_color.or(self.clan_color);
         if let Some(name) = raw.human_name {
             self.human_name = Some(name);
         }
@@ -485,6 +511,12 @@ impl Candidate {
     }
 
     fn into_player(self) -> Option<Player> {
+        // Key 8 has a different meaning for bots and older record layouts.
+        let clan = self
+            .clan_tag
+            .as_deref()
+            .filter(|_| self.id > 0 && self.human_name.is_some())
+            .and_then(|tag| Clan::from_fields(tag, self.clan_id, self.clan_color));
         // The same identifier can appear in several progressive updates. The
         // schema is selected from the name key that the record actually used,
         // never from a numeric field that happens to be nearby.
@@ -505,6 +537,7 @@ impl Candidate {
         }
         Some(Player {
             name,
+            clan,
             ship_id: ship.filter(|ship| *ship > 0).map(|ship| ship.to_string()),
             account_id: Some(self.id.to_string()),
             team_id: team.filter(|team| *team >= 0),

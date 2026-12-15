@@ -126,20 +126,28 @@ function categoryKey(row: Row, order: BarOrder): string {
   }
 }
 
-function categoryLabel(row: Row, order: BarOrder, locale: Locale): string {
-  const className = shipClassLabel(locale, row.ship?.class);
+function categoryLabel(
+  row: Row,
+  order: BarOrder,
+  locale: Locale,
+  uiLocale: Locale,
+  classLabel?: (className: string | null | undefined) => string,
+): string {
+  const className = classLabel
+    ? classLabel(row.ship?.class)
+    : shipClassLabel(locale, row.ship?.class);
   const tier = tierNumber(row);
   const numeral = tierNumeral(tier);
   switch (order) {
     case 'classTier':
     case 'tierClass':
       return numeral === null
-        ? `${className} ${t(locale, 'chart.tierUnknown')}`
+        ? `${className} ${t(uiLocale, 'chart.tierUnknown')}`
         : `${className} ${numeral}`;
     case 'class':
       return className;
     case 'tier': {
-      return tierLabel(locale, tier);
+      return tierLabel(uiLocale, tier);
     }
   }
 }
@@ -195,6 +203,8 @@ export function barPlot(
   metric: MetricSet,
   order: BarOrder,
   locale: Locale = 'zh-CN',
+  uiLocale: Locale = locale,
+  classLabel?: (className: string | null | undefined) => string,
 ): BarPlot {
   const valid = rankedRows(rows, metric);
   valid.sort((left, right) => {
@@ -210,7 +220,7 @@ export function barPlot(
   for (let index = 0; index < valid.length; index += 1) {
     const entry = valid[index];
     const key = categoryKey(entry.row, order);
-    const label = categoryLabel(entry.row, order, locale);
+    const label = categoryLabel(entry.row, order, locale, uiLocale, classLabel);
     points.push({ row: entry.row, x: index, y: entry.y, group: key, groupLabel: label });
     const last = groups[groups.length - 1];
     if (last && last.key === key) {

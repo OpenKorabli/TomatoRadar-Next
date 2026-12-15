@@ -3,6 +3,7 @@
     CatalogInfo,
     CatalogNotice,
     Client,
+    CloseBehavior,
     Language,
     Preferences,
     Region,
@@ -23,7 +24,9 @@
     type Locale,
   } from '../i18n';
   import { normalizeWgRegion } from '../region.js';
+  import type { TransferProgress } from '../progress';
   import Icon from './Icon.svelte';
+  import ProgressBar from './ProgressBar.svelte';
   import Switch from './Switch.svelte';
 
   let {
@@ -38,6 +41,7 @@
     catalogBusy,
     catalogErrors,
     catalogNotices,
+    catalogProgress,
     onClose,
     onSelectClient,
     onSelectRegion,
@@ -50,9 +54,13 @@
     onToggleCatalogUpdates,
     onUpdateCatalog,
     onToggleFade,
+    onTogglePreferGameShipNames,
+    onOpenGameText,
     onStableBattles,
     onSelectTheme,
     onSelectLanguage,
+    onSelectGameLanguage,
+    onSelectCloseBehavior,
   }: {
     preferences: Preferences;
     locale: Locale;
@@ -65,6 +73,7 @@
     catalogBusy: Partial<Record<Client, boolean>>;
     catalogErrors: Partial<Record<Client, string>>;
     catalogNotices: Partial<Record<Client, CatalogNotice>>;
+    catalogProgress: Partial<Record<Client, TransferProgress>>;
     onClose: () => void;
     onSelectClient: (client: Client) => void;
     onSelectRegion: (region: Region) => void;
@@ -77,9 +86,13 @@
     onToggleCatalogUpdates: () => void;
     onUpdateCatalog: (client: Client) => void;
     onToggleFade: () => void;
+    onTogglePreferGameShipNames: () => void;
+    onOpenGameText: () => void;
     onStableBattles: (kind: 'account' | 'ship', value: number) => void;
     onSelectTheme: (theme: Theme) => void;
     onSelectLanguage: (language: Language) => void;
+    onSelectGameLanguage: (language: Language) => void;
+    onSelectCloseBehavior: (behavior: CloseBehavior) => void;
   } = $props();
 
   let backButton: HTMLButtonElement | undefined = $state();
@@ -105,6 +118,12 @@
 
   function selectLanguage(event: Event) {
     onSelectLanguage(
+      (event.currentTarget as HTMLSelectElement).value as Language,
+    );
+  }
+
+  function selectGameLanguage(event: Event) {
+    onSelectGameLanguage(
       (event.currentTarget as HTMLSelectElement).value as Language,
     );
   }
@@ -175,9 +194,9 @@
 </script>
 
 <div class="flyout-layer">
-  <div class="overlay" role="presentation" onclick={onClose}></div>
+  <div class="overlay metro-overlay" role="presentation" onclick={onClose}></div>
   <div
-    class="flyout"
+    class="flyout metro-panel"
     role="dialog"
     tabindex="-1"
     aria-modal="true"
@@ -187,7 +206,7 @@
   >
     <header class="flyout-head">
       <button
-        class="circle-back"
+        class="circle-back metro-circle-back"
         type="button"
         bind:this={backButton}
         onclick={onClose}
@@ -209,6 +228,7 @@
         >
           <button
             type="button"
+            class="metro-choice metro-compact"
             class:active={preferences.theme === 'dark'}
             aria-pressed={preferences.theme === 'dark'}
             onclick={() => onSelectTheme('dark')}
@@ -218,6 +238,7 @@
           </button>
           <button
             type="button"
+            class="metro-choice metro-compact"
             class:active={preferences.theme === 'light'}
             aria-pressed={preferences.theme === 'light'}
             onclick={() => onSelectTheme('light')}
@@ -231,38 +252,113 @@
 
     <div class="flyout-body">
       <section class="group" data-testid="language-section">
-        <h3>{t(locale, 'settings.language')}</h3>
-        <select
-          class="language-select"
-          value={preferences.language}
-          onchange={selectLanguage}
-          aria-label={t(locale, 'language.aria')}
-          data-testid="language-select"
+        <div class="language-pair">
+          <div class="language-field">
+            <h3 class="language-label metro-label" data-testid="interface-language-label">
+              {t(locale, 'settings.language')}
+            </h3>
+            <select
+              class="language-select metro-select"
+              value={preferences.language}
+              onchange={selectLanguage}
+              aria-label={t(locale, 'language.aria')}
+              data-testid="language-select"
+            >
+              <option value="auto">{t(locale, 'language.auto')}</option>
+              {#each LOCALES as code (code)}
+                <option value={code}>{LANGUAGE_ENDONYMS[code]}</option>
+              {/each}
+            </select>
+          </div>
+          <div class="language-field">
+            <h3 class="language-label metro-label" data-testid="game-language-label">
+              {t(locale, 'settings.gameLanguage')}
+            </h3>
+            <select
+              class="language-select metro-select"
+              value={preferences.gameLanguage}
+              onchange={selectGameLanguage}
+              aria-label={t(locale, 'settings.gameLanguage')}
+              data-testid="game-language-select"
+            >
+              <option value="auto">{t(locale, 'language.gameAuto')}</option>
+              {#each LOCALES as code (code)}
+                <option value={code}>{LANGUAGE_ENDONYMS[code]}</option>
+              {/each}
+            </select>
+          </div>
+        </div>
+        <div class="row-actions">
+          <button
+            class="metro-button"
+            type="button"
+            onclick={onOpenGameText}
+            data-testid="game-text-manage"
+          >
+            {t(locale, 'settings.gameTextManage')}
+          </button>
+        </div>
+      </section>
+
+      <section class="group" data-testid="close-section">
+        <h3 class="metro-group-title">{t(locale, 'settings.closeBehavior')}</h3>
+        <div
+          class="choice three"
+          role="group"
+          aria-label={t(locale, 'settings.closeBehaviorAria')}
         >
-          <option value="auto">{t(locale, 'language.auto')}</option>
-          {#each LOCALES as code (code)}
-            <option value={code}>{LANGUAGE_ENDONYMS[code]}</option>
-          {/each}
-        </select>
+          <button
+            type="button"
+            class="metro-choice"
+            class:active={preferences.closeBehavior === 'ask'}
+            aria-pressed={preferences.closeBehavior === 'ask'}
+            onclick={() => onSelectCloseBehavior('ask')}
+            data-testid="close-behavior-ask"
+          >
+            {t(locale, 'settings.closeAsk')}
+          </button>
+          <button
+            type="button"
+            class="metro-choice"
+            class:active={preferences.closeBehavior === 'tray'}
+            aria-pressed={preferences.closeBehavior === 'tray'}
+            onclick={() => onSelectCloseBehavior('tray')}
+            data-testid="close-behavior-tray"
+          >
+            {t(locale, 'settings.closeTray')}
+          </button>
+          <button
+            type="button"
+            class="metro-choice"
+            class:active={preferences.closeBehavior === 'exit'}
+            aria-pressed={preferences.closeBehavior === 'exit'}
+            onclick={() => onSelectCloseBehavior('exit')}
+            data-testid="close-behavior-exit"
+          >
+            {t(locale, 'settings.closeExit')}
+          </button>
+        </div>
+        <p class="help metro-help">{t(locale, 'settings.closeBehaviorHelp')}</p>
       </section>
 
       <section class="group" data-testid="directory-section">
-        <h3>{t(locale, 'settings.gameDirectory')}</h3>
+        <h3 class="metro-group-title">{t(locale, 'settings.gameDirectory')}</h3>
         <p class="path" title={preferences.gameRoot ?? ''}>
           {preferences.gameRoot ?? t(locale, 'settings.noDirectory')}
         </p>
         <div class="row-actions">
           <button
-            class="flat-action"
+            class="metro-button"
             type="button"
             onclick={onPickDirectory}
             data-testid="pick-directory"
           >{t(locale, 'settings.chooseDirectory')}</button>
           <button
-            class="flat-action"
+            class="metro-button metro-danger"
             type="button"
             onclick={onClearDirectory}
             disabled={!preferences.gameRoot}
+            data-testid="clear-directory"
           >
             {t(locale, 'settings.clear')}
           </button>
@@ -285,14 +381,14 @@
       </section>
 
       <section class="group" data-testid="client-section">
-        <h3>{t(locale, 'settings.detectedClient')}</h3>
-        <div class="subhead" data-testid="client-auto-heading">{t(locale, 'settings.autoDetect')}</div>
+        <h3 class="metro-group-title">{t(locale, 'settings.detectedClient')}</h3>
+        <div class="subhead metro-label" data-testid="client-auto-heading">{t(locale, 'settings.autoDetect')}</div>
         <p class="fixed-value" data-testid="detected-client">
           {detectedClient
             ? clientLabel(detectedClient)
             : t(locale, 'settings.detectionUnknown')}
         </p>
-        <div class="subhead" data-testid="client-manual-heading">{t(locale, 'settings.manualSelect')}</div>
+        <div class="subhead metro-label" data-testid="client-manual-heading">{t(locale, 'settings.manualSelect')}</div>
         <div
           class="choice"
           role="group"
@@ -300,6 +396,7 @@
         >
           <button
             type="button"
+            class="metro-choice"
             class:active={preferences.client === 'wargaming'}
             aria-pressed={preferences.client === 'wargaming'}
             onclick={() => onSelectClient('wargaming')}
@@ -309,6 +406,7 @@
           </button>
           <button
             type="button"
+            class="metro-choice"
             class:active={preferences.client === 'lesta'}
             aria-pressed={preferences.client === 'lesta'}
             onclick={() => onSelectClient('lesta')}
@@ -317,7 +415,7 @@
             Мир кораблей
           </button>
         </div>
-        <p class="help">{t(locale, 'settings.manualHelp')}</p>
+        <p class="help metro-help">{t(locale, 'settings.manualHelp')}</p>
         {#if hasRoster && statsClient !== monitoringClient}
           <p class="warn">
             {t(locale, 'settings.clientMismatch', {
@@ -328,7 +426,7 @@
       </section>
 
       <section class="group" data-testid="network-section">
-        <h3>{t(locale, 'settings.network')}</h3>
+        <h3 class="metro-group-title">{t(locale, 'settings.network')}</h3>
         <div class="line-setting">
           <span class="line-copy">
             {preferences.networkEnabled
@@ -342,11 +440,11 @@
             label={t(locale, 'settings.network')}
           />
         </div>
-        <p class="help">{t(locale, 'settings.networkHelp')}</p>
+        <p class="help metro-help">{t(locale, 'settings.networkHelp')}</p>
       </section>
 
       <section class="group" data-testid="region-section">
-        <h3>{t(locale, 'settings.region')}</h3>
+        <h3 class="metro-group-title">{t(locale, 'settings.region')}</h3>
         <div class="line-setting">
           <span class="line-copy">
             {t(locale, 'settings.autoDetect')}
@@ -367,6 +465,7 @@
           <label class="field">
             <span data-testid="region-manual-label">{t(locale, 'settings.manualSelect')}</span>
             <select
+              class="metro-select"
               value={normalizeWgRegion(preferences.region)}
               onchange={selectRegion}
               aria-label={t(locale, 'settings.manualSelect')}
@@ -377,12 +476,12 @@
               <option value="na">{regionLabel('na', locale)}</option>
             </select>
           </label>
+          <p class="help metro-help">{t(locale, 'settings.regionManualHelp')}</p>
         {/if}
-        <p class="help">{t(locale, 'settings.regionManualHelp')}</p>
       </section>
 
       <section class="group" data-testid="ratings-section">
-        <h3>{t(locale, 'settings.ratings')}</h3>
+        <h3 class="metro-group-title">{t(locale, 'settings.ratings')}</h3>
         <div class="line-setting">
           <span class="line-copy">
             {t(locale, 'settings.fadeByBattles')}
@@ -399,6 +498,7 @@
             <span>{t(locale, 'settings.accountStable')}</span>
             <input
               type="number"
+              class="metro-input"
               min="1"
               max="1000000"
               step="1"
@@ -416,6 +516,7 @@
             <span>{t(locale, 'settings.shipStable')}</span>
             <input
               type="number"
+              class="metro-input"
               min="1"
               max="1000000"
               step="1"
@@ -438,8 +539,8 @@
       </section>
 
       <section class="group" data-testid="catalog-section">
-        <h3>{t(locale, 'settings.catalog')}</h3>
-        {#each catalogClients as client (client)}
+        <h3 class="metro-group-title">{t(locale, 'settings.catalog')}</h3>
+          {#each catalogClients as client (client)}
           {@const info = catalogInfos[client]}
           <div class="catalog-row" data-testid="catalog-{client}">
             <span class="catalog-client"
@@ -461,7 +562,7 @@
               {/if}
             </span>
             <button
-              class="catalog-update"
+              class="catalog-update metro-button metro-compact"
               type="button"
               onclick={() => onUpdateCatalog(client)}
               disabled={catalogBusy[client] === true}
@@ -480,6 +581,16 @@
               {localizeError(locale, catalogErrors[client], 'catalogNetwork')}
             </p>
           {/if}
+          {#if catalogProgress[client]}
+            <div class="catalog-progress">
+              <ProgressBar
+                {locale}
+                label={`${t(locale, 'settings.catalogUpdating')} — ${client === 'wargaming' ? 'WoWs' : 'MK'}`}
+                progress={catalogProgress[client]}
+                testid={`catalog-progress-${client}`}
+              />
+            </div>
+          {/if}
         {/each}
         <div class="line-setting">
           <span class="line-copy">
@@ -491,6 +602,20 @@
             label={t(locale, 'settings.catalogAutoLabel')}
           />
         </div>
+        <div
+          class="line-setting"
+          data-testid="prefer-game-ship-names"
+        >
+          <span class="line-copy">
+            {t(locale, 'settings.preferGameShipNames')}
+          </span>
+          <Switch
+            checked={preferences.preferGameShipNames}
+            onToggle={onTogglePreferGameShipNames}
+            label={t(locale, 'settings.preferGameShipNamesLabel')}
+          />
+        </div>
+        <p class="help metro-help">{t(locale, 'settings.preferGameShipNamesHelp')}</p>
       </section>
     </div>
   </div>
@@ -503,12 +628,6 @@
     z-index: 20;
   }
 
-  .overlay {
-    position: absolute;
-    inset: 0;
-    background: var(--overlay);
-  }
-
   .flyout {
     position: absolute;
     top: 0;
@@ -518,9 +637,7 @@
     flex-direction: column;
     width: 430px;
     max-width: 94vw;
-    background: var(--surface);
     border-left: 1px solid var(--border);
-    color: var(--text);
   }
 
   .flyout-head {
@@ -530,34 +647,6 @@
     flex: none;
     padding: 15px 20px 11px;
     border-bottom: 1px solid var(--border-subtle);
-  }
-
-  .circle-back {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 34px;
-    height: 34px;
-    padding: 0;
-    border: 1.5px solid var(--border-strong);
-    border-radius: 50%;
-    background: transparent;
-    color: var(--text);
-    cursor: pointer;
-  }
-
-  .circle-back:hover {
-    border-color: var(--text);
-    background: var(--surface-hover);
-  }
-
-  .circle-back:active {
-    background: var(--surface-active);
-  }
-
-  .circle-back:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 3px;
   }
 
   .head-actions {
@@ -570,46 +659,7 @@
   .theme-switch {
     display: flex;
     flex: none;
-  }
-
-  .theme-switch button {
-    height: 26px;
-    padding: 0 9px;
-    border: 1px solid var(--metro-block-bg);
-    background: var(--metro-block-bg);
-    color: var(--metro-block-text);
-    font: inherit;
-    font-size: 10.5px;
-    letter-spacing: 0.04em;
-    cursor: pointer;
-  }
-
-  .theme-switch button + button {
-    border-left: 0;
-  }
-
-  .theme-switch button:hover {
-    border-color: var(--metro-accent);
-    background: var(--metro-accent);
-    color: var(--metro-on-accent);
-  }
-
-  .theme-switch button.active,
-  .theme-switch button:focus,
-  .theme-switch button:focus-visible {
-    border-color: var(--metro-accent);
-    background: var(--metro-accent);
-    color: var(--metro-on-accent);
-  }
-
-  .theme-switch button:active {
-    border-color: var(--metro-accent-pressed);
-    background: var(--metro-accent-pressed);
-  }
-
-  .theme-switch button:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 1px;
+    gap: 2px;
   }
 
   .head-copy h2 {
@@ -640,128 +690,62 @@
     border-bottom: 0;
   }
 
-  .group h3 {
+  .group .metro-group-title {
     margin: 0 0 8px;
-    color: var(--text);
-    font-family: 'Segoe UI Semibold', 'Microsoft YaHei UI', sans-serif;
-    font-size: 13px;
-    font-weight: 600;
-    letter-spacing: 0.1em;
+  }
+
+  .language-pair {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .language-field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+  }
+
+  .group .language-label {
+    margin: 0;
   }
 
   .choice {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 2px;
   }
 
-  .choice button {
-    height: 32px;
-    padding: 0 8px;
-    border: 1px solid var(--metro-block-bg);
-    background: var(--metro-block-bg);
-    color: var(--metro-block-text);
-    font: inherit;
-    font-size: 11px;
-    cursor: pointer;
+  .choice .metro-choice {
+    padding-left: 8px;
+    padding-right: 8px;
   }
 
-  .choice button + button {
-    border-left: 0;
+  .choice.three {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .choice button:hover,
-  .choice button.active,
-  .choice button:focus,
-  .choice button:focus-visible {
-    border-color: var(--metro-accent);
-    background: var(--metro-accent);
-    color: var(--metro-on-accent);
-  }
-
-  .choice button:active {
-    border-color: var(--metro-accent-pressed);
-    background: var(--metro-accent-pressed);
-  }
-
-  .choice button:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
+  .choice.three .metro-choice {
+    padding: 6px;
+    line-height: 1.3;
   }
 
   .field {
     display: flex;
     align-items: center;
     gap: 10px;
+    margin-top: 10px;
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: 11.5px;
   }
 
-  .field select {
+  .field select.metro-select {
     flex: 1;
-    height: 30px;
-    padding: 0 7px;
-    border: 1px solid var(--metro-accent);
-    background: var(--metro-accent);
-    color: var(--metro-on-accent);
-    font: inherit;
-    font-size: 11px;
   }
 
-  .field select option {
-    background: var(--control-bg);
-    color: var(--text);
-  }
-
-  .field select option:hover,
-  .field select option:focus,
-  .field select option:checked {
-    background: var(--metro-accent);
-    color: var(--metro-on-accent);
-  }
-
-  .field select:hover,
-  .language-select:hover {
-    border-color: var(--metro-accent-hover);
-    background: var(--metro-accent-hover);
-  }
-
-  .field select:active,
-  .language-select:active {
-    border-color: var(--metro-accent-pressed);
-    background: var(--metro-accent-pressed);
-  }
-
-  .field select:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 1px;
-  }
-
-  .language-select {
+  .language-select.metro-select {
     width: 100%;
-    height: 32px;
-    padding: 0 7px;
-    border: 1px solid var(--metro-accent);
-    background: var(--metro-accent);
-    color: var(--metro-on-accent);
-    font: inherit;
-    font-size: 12px;
-  }
-
-  .language-select option {
-    background: var(--control-bg);
-    color: var(--text);
-  }
-
-  .language-select option:hover,
-  .language-select option:focus,
-  .language-select option:checked {
-    background: var(--metro-accent);
-    color: var(--metro-on-accent);
-  }
-
-  .language-select:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 1px;
   }
 
   .fixed-value {
@@ -769,7 +753,7 @@
     padding: 8px 10px;
     border: 1px solid var(--control-border);
     color: var(--text-secondary);
-    font-size: 11px;
+    font-size: 13px;
   }
 
   .fixed-value.effective {
@@ -778,21 +762,17 @@
 
   .subhead {
     margin-top: 12px;
-    color: var(--text);
-    font-size: 11.5px;
   }
 
   .help {
     margin: 6px 0 0;
-    color: var(--text-muted);
-    font-size: 10.5px;
-    line-height: 1.55;
   }
 
   .warn {
     margin: 8px 0 0;
     color: var(--warn-text);
-    font-size: 10.5px;
+    font-size: 11.5px;
+    line-height: 1.5;
   }
 
   .path {
@@ -802,41 +782,16 @@
     background: var(--control-bg);
     color: var(--text-secondary);
     font-family: 'Cascadia Mono', 'Consolas', monospace;
-    font-size: 10.5px;
+    font-size: 12px;
     line-height: 1.5;
     overflow-wrap: anywhere;
   }
 
   .row-actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     margin-top: 9px;
-  }
-
-  .flat-action {
-    height: 27px;
-    padding: 0 12px;
-    border: 1px solid var(--control-border);
-    background: transparent;
-    color: var(--text-secondary);
-    font: inherit;
-    font-size: 10.5px;
-    cursor: pointer;
-  }
-
-  .flat-action:hover:not(:disabled) {
-    border-color: var(--text);
-    background: var(--surface-hover);
-  }
-
-  .flat-action:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
-  }
-
-  .flat-action:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
   }
 
   .line-setting {
@@ -852,12 +807,13 @@
     flex-direction: column;
     gap: 2px;
     color: var(--text);
-    font-size: 12px;
+    font-size: 13px;
   }
 
   .line-copy small {
     color: var(--text-muted);
-    font-size: 10px;
+    font-size: 11.5px;
+    line-height: 1.4;
   }
 
   .stable-fields {
@@ -873,38 +829,21 @@
     gap: 4px;
     min-width: 0;
     color: var(--text-muted);
-    font-size: 10.5px;
+    font-size: 11.5px;
   }
 
-  .stable-field input {
-    width: 100%;
-    height: 29px;
-    padding: 0 7px;
-    border: 1px solid var(--control-border);
-    background: var(--control-bg);
-    color: var(--text);
-    font: inherit;
-    font-size: 11px;
+  .stable-field input.metro-input {
     font-variant-numeric: tabular-nums;
-  }
-
-  .stable-field input:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 1px;
-  }
-
-  .stable-field input:disabled {
-    opacity: 0.55;
   }
 
   .catalog-row {
     display: grid;
-    grid-template-columns: 26px minmax(0, 1fr) auto;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
     align-items: center;
-    gap: 8px;
-    min-height: 30px;
+    gap: 8px 10px;
+    min-height: 32px;
     border-top: 1px solid var(--border-subtle);
-    font-size: 10.5px;
+    font-size: 11.5px;
   }
 
   .catalog-row:first-of-type {
@@ -915,6 +854,7 @@
     color: var(--text);
     font-weight: 600;
     letter-spacing: 0.08em;
+    white-space: nowrap;
   }
 
   .catalog-meta {
@@ -925,43 +865,22 @@
     white-space: nowrap;
   }
 
-  .catalog-update {
-    height: 25px;
-    padding: 0 10px;
-    border: 1px solid var(--selected-border);
-    background: transparent;
-    color: var(--selected-text);
-    font: inherit;
-    font-size: 10.5px;
-    cursor: pointer;
-  }
-
-  .catalog-update:hover:not(:disabled) {
-    border-color: var(--selected-border);
-    background: var(--selected-bg);
-  }
-
-  .catalog-update:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
-  }
-
-  .catalog-update:disabled {
-    opacity: 0.5;
-    cursor: wait;
-  }
-
   .catalog-ok {
     margin: 5px 0 0;
     color: var(--success-text);
-    font-size: 10px;
+    font-size: 11.5px;
   }
 
   .catalog-error {
     margin: 5px 0 0;
     color: var(--danger-text);
-    font-size: 10px;
+    font-size: 11.5px;
     line-height: 1.5;
+  }
+
+  .catalog-progress {
+    display: flex;
+    margin: 4px 0 6px 34px;
   }
 
   @media (max-width: 1000px) {

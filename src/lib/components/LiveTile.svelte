@@ -1,14 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import type { Region, Roster, ShipInfo } from '../api';
+  import type { GameTextResponse, Region, Roster, ShipInfo } from '../api';
   import {
     clientLabel,
     formatNumber,
     formatRate,
-    mapTitle,
-    modeLabel,
     regionLabel,
   } from '../format';
+  import { gameMapLabel, gameModeLabel } from '../game-text';
   import { t, type Locale } from '../i18n';
   import {
     nicePercentDomain,
@@ -22,6 +21,8 @@
 
   let {
     locale,
+    gameLocale,
+    gameText,
     roster,
     lookups,
     catalog,
@@ -36,6 +37,8 @@
     onDirectory,
   }: {
     locale: Locale;
+    gameLocale: Locale;
+    gameText: GameTextResponse;
     roster: Roster;
     lookups: Record<string, Lookup>;
     catalog: Record<string, ShipInfo>;
@@ -56,8 +59,8 @@
   const chart = $derived(
     liveChartData(roster, lookups, catalog, region, networkEnabled),
   );
-  const map = $derived(mapTitle(roster.mapName, locale));
-  const mode = $derived(modeLabel(roster.matchGroup, locale));
+  const map = $derived(gameMapLabel(gameText, roster.mapName, gameLocale));
+  const mode = $derived(gameModeLabel(gameText, roster.matchGroup, gameLocale));
   const running = $derived(monitorState === 'running');
   const allyLabel = $derived(t(locale, 'match.teamAlly'));
   const enemyLabel = $derived(t(locale, 'match.teamEnemy'));

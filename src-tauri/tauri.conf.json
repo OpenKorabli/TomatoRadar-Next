@@ -32,7 +32,7 @@
     "updater": {
       "pubkey": "",
       "endpoints": [
-        "https://dl.localizedkorabli.org/TomatoRadar-Next/latest.json"
+        "https://ok-meta.vulpestela.dev/openkorabli/tomatoradar/latest.json"
       ],
       "requireSignedVersion": true,
       "allowDowngrades": false,

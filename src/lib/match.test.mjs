@@ -55,6 +55,17 @@ test('negative account identifiers mark MK bots', () => {
   assert.equal(match.isBotPlayer(player('Human', null, 0)), false);
 });
 
+test('a late clan tag keeps the battle, player identity and stats cache key', () => {
+  const original = player('Captain', null, 1);
+  const tagged = { ...original, clan: { tag: 'T-M', id: '321', color: 0xcc9966 } };
+  assert.equal(match.sameBattle(roster([original]), roster([tagged])), true);
+  assert.equal(match.playerIdentity(original), match.playerIdentity(tagged));
+  assert.equal(
+    match.lookupKey('wargaming', 'asia', original),
+    match.lookupKey('wargaming', 'asia', tagged),
+  );
+});
+
 test('11 versus 24 stays split without an equal-size assumption', () => {
   const split = match.splitTeams(asymmetricRoster());
   assert.equal(split.allies.length, 11);

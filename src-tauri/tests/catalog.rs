@@ -2,18 +2,21 @@ use std::fs;
 use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tomato_radar_lib::catalog::{self, CatalogError, CatalogSource, Downloader};
+use tomato_radar_lib::progress::{ProgressKind, ProgressSink, ProgressState, TransferProgress};
 use tomato_radar_lib::ships;
 use tomato_replay::Client;
 use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
 
-const WG_MANIFEST: &str = "https://dl.localizedkorabli.org/tomatoradar/ships/wg.json";
-const LESTA_MANIFEST: &str = "https://dl.localizedkorabli.org/tomatoradar/ships/lesta.json";
+const WG_MANIFEST: &str = "https://ok-meta.vulpestela.dev/openkorabli/tomatoradar/ships/wg.json";
+const LESTA_MANIFEST: &str =
+    "https://ok-meta.vulpestela.dev/openkorabli/tomatoradar/ships/lesta.json";
 
 #[tokio::test]
 async fn refresh_installs_both_clients_into_isolated_caches() {
@@ -23,8 +26,8 @@ async fn refresh_installs_both_clients_into_isolated_caches() {
         "15.11",
         "20261214",
         json!({
-            "3540956368": {"name_zh-cn": "天津", "name_zh-tw": "天津", "name_en-us": "Tianjin", "name_ja-jp": "天津", "name_de-de": "Tianjin", "tier": 9, "type": "Cruiser"},
-            "4179605488": {"name_zh-cn": "中途岛", "name_en-us": "Midway", "tier": 10, "type": "AirCarrier"}
+            "3540956368": {"translations": {"zh-cn": "天津", "zh-tw": "天津", "en-us": "Tianjin", "ja-jp": "天津", "de-de": "Tianjin", "ru-ru": "Тяньцзинь"}, "tier": 9, "type": "Cruiser"},
+            "4179605488": {"translations": {"zh-cn": "中途岛", "en-us": "Midway"}, "tier": 10, "type": "AirCarrier"}
         }),
     );
     let wg = fixture(
@@ -39,8 +42,8 @@ async fn refresh_installs_both_clients_into_isolated_caches() {
         "26.12",
         "20261214",
         json!({
-            "3720263664": {"name_zh-cn": "圣地亚哥", "name_zh-tw": "聖地牙哥", "name_en-us": "San Diego", "name_ja-jp": "サンディエゴ", "name_de-de": "San Diego", "tier": 8, "type": "Cruiser"},
-            "4255397136": {"name_zh-cn": "大发", "name_en-us": "Dafa", "tier": 2, "type": "Auxiliary"}
+            "3720263664": {"translations": {"zh-cn": "圣地亚哥", "zh-tw": "聖地牙哥", "en-us": "San Diego", "ja-jp": "サンディエゴ", "de-de": "San Diego", "ru-ru": "Сан-Диего"}, "tier": 8, "type": "Cruiser"},
+            "4255397136": {"translations": {"zh-cn": "大发", "en-us": "Dafa"}, "tier": 2, "type": "Auxiliary"}
         }),
     );
     let lesta = fixture(
@@ -94,6 +97,7 @@ async fn refresh_installs_both_clients_into_isolated_caches() {
     assert_eq!(wg_ships["3540956368"].names["en"], "Tianjin");
     assert_eq!(wg_ships["3540956368"].names["ja"], "天津");
     assert_eq!(wg_ships["3540956368"].names["de"], "Tianjin");
+    assert_eq!(wg_ships["3540956368"].names["ru"], "Тяньцзинь");
     assert_eq!(wg_ships["4179605488"].class, "航空母舰");
     let lesta_ships = catalog::effective_ships(directory.path(), Client::Lesta);
     assert_eq!(lesta_ships["4255397136"].class, "辅助舰");
@@ -101,6 +105,18 @@ async fn refresh_installs_both_clients_into_isolated_caches() {
     assert_eq!(lesta_ships["3720263664"].names["en"], "San Diego");
     assert_eq!(lesta_ships["3720263664"].names["ja"], "サンディエゴ");
     assert_eq!(lesta_ships["3720263664"].names["de"], "San Diego");
+    assert_eq!(lesta_ships["3720263664"].names["ru"], "Сан-Диего");
+
+    // The publisher can omit all four redundant translations. Cache
+    // readback should retain just the two source names for the UI.
+    for (ship, chinese, english) in [
+        (&wg_ships["4179605488"], "中途岛", "Midway"),
+        (&lesta_ships["4255397136"], "大发", "Dafa"),
+    ] {
+        assert_eq!(ship.names.len(), 2);
+        assert_eq!(ship.names["zh-CN"], chinese);
+        assert_eq!(ship.names["en"], english);
+    }
 
     assert!(catalog::cache_file(directory.path(), Client::Wargaming).exists());
     assert!(catalog::cache_file(directory.path(), Client::Lesta).exists());
@@ -112,7 +128,7 @@ async fn refresh_is_up_to_date_without_downloading_and_never_downgrades() {
     let catalog = catalog_json(
         "15.11",
         "20261214",
-        json!({"1": {"name_zh-cn": "测试舰", "tier": 10, "type": "Battleship"}}),
+        json!({"1": {"translations": {"zh-cn": "测试舰"}, "tier": 10, "type": "Battleship"}}),
     );
     let installed = fixture(
         Client::Wargaming,
@@ -190,7 +206,7 @@ async fn failed_digest_preserves_the_last_good_cache() {
     let good = catalog_json(
         "15.11",
         "20261214",
-        json!({"1": {"name_zh-cn": "旧目录", "tier": 8, "type": "Cruiser"}}),
+        json!({"1": {"translations": {"zh-cn": "旧目录"}, "tier": 8, "type": "Cruiser"}}),
     );
     let installed = fixture(
         Client::Wargaming,
@@ -210,7 +226,7 @@ async fn failed_digest_preserves_the_last_good_cache() {
     let bad = catalog_json(
         "15.12",
         "20261215",
-        json!({"2": {"name_zh-cn": "新目录", "tier": 9, "type": "Cruiser"}}),
+        json!({"2": {"translations": {"zh-cn": "新目录"}, "tier": 9, "type": "Cruiser"}}),
     );
     let next = fixture(
         Client::Wargaming,
@@ -245,7 +261,7 @@ async fn mismatched_member_untrusted_url_and_invalid_archive_are_rejected() {
     let catalog = catalog_json(
         "15.11",
         "20261214",
-        json!({"1": {"name_zh-cn": "测试舰", "tier": 10, "type": "Cruiser"}}),
+        json!({"1": {"translations": {"zh-cn": "测试舰"}, "tier": 10, "type": "Cruiser"}}),
     );
 
     let mismatched = fixture_with_archive(
@@ -264,12 +280,12 @@ async fn mismatched_member_untrusted_url_and_invalid_archive_are_rejected() {
     assert!(matches!(error, CatalogError::ClientMismatch), "{error}");
 
     for url in [
-        "http://dl.localizedkorabli.org/tomatoradar/ships/wg.zip",
-        "https://evil.example/tomatoradar/ships/wg.zip",
-        "https://dl.localizedkorabli.org/other/wg.zip",
-        "https://dl.localizedkorabli.org/tomatoradar/ships/wg.exe",
+        "http://dl.vulpestela.dev/openkorabli/tomatoradar/ships/wg/15.11-000000000000.zip",
+        "https://evil.example/openkorabli/tomatoradar/ships/wg/15.11-000000000000.zip",
+        "https://dl.vulpestela.dev/other/wg/15.11-000000000000.zip",
+        "https://dl.vulpestela.dev/openkorabli/tomatoradar/ships/wg/15.11-000000000000.exe",
     ] {
-        let manifest = manifest_bytes("15.11", "20261214", url, "00");
+        let manifest = manifest_bytes("15.11", "20261214", url, &"00".repeat(32));
         let source = Downloader::fixtures([(WG_MANIFEST.to_owned(), manifest)]);
         let error = catalog::refresh_with(directory.path(), Client::Wargaming, &source)
             .await
@@ -324,7 +340,7 @@ async fn mismatched_member_untrusted_url_and_invalid_archive_are_rejected() {
         let manifest = manifest_bytes(
             version,
             date,
-            "https://dl.localizedkorabli.org/tomatoradar/ships/wg-fixture.zip",
+            "https://dl.vulpestela.dev/openkorabli/tomatoradar/ships/wg/15.11-000000000000.zip",
             &"00".repeat(32),
         );
         let source = Downloader::fixtures([(WG_MANIFEST.to_owned(), manifest)]);
@@ -337,7 +353,7 @@ async fn mismatched_member_untrusted_url_and_invalid_archive_are_rejected() {
     let manifest = manifest_bytes(
         "15.11",
         "20261214",
-        "https://dl.localizedkorabli.org/tomatoradar/ships/wg-fixture.zip",
+        "https://dl.vulpestela.dev/openkorabli/tomatoradar/ships/wg/15.11-000000000000.zip",
         "not-a-digest",
     );
     let source = Downloader::fixtures([(WG_MANIFEST.to_owned(), manifest)]);
@@ -349,7 +365,7 @@ async fn mismatched_member_untrusted_url_and_invalid_archive_are_rejected() {
     let newer = manifest_bytes(
         "15.12",
         "20261215",
-        "https://dl.localizedkorabli.org/tomatoradar/ships/wg-newer.zip",
+        "https://dl.vulpestela.dev/openkorabli/tomatoradar/ships/wg/15.12-000000000000.zip",
         &"00".repeat(32),
     );
     let source = Downloader::fixtures([(WG_MANIFEST.to_owned(), newer)]);
@@ -367,10 +383,13 @@ async fn invalid_catalog_fields_are_rejected_without_touching_the_cache() {
     let directory = TempDirectory::new("invalid-catalog");
     let cases = [
         json!({}),
-        json!({"abc": {"name_zh-cn": "坏 ID", "tier": 10, "type": "Cruiser"}}),
-        json!({"1": {"name_zh-cn": "坏等级", "tier": 12, "type": "Cruiser"}}),
-        json!({"1": {"name_zh-cn": "坏等级", "tier": "10", "type": "Cruiser"}}),
-        json!({"1": {"name_zh-cn": "坏对象", "tier": 10, "type": 3}}),
+        json!({"1": {"name": "PZSC719", "name_en-us": "obsolete"}}),
+        json!({"1": {"translations": []}}),
+        json!({"1": {"translations": {"en-us": 123}}}),
+        json!({"abc": {"translations": {"zh-cn": "坏 ID"}, "tier": 10, "type": "Cruiser"}}),
+        json!({"1": {"translations": {"zh-cn": "坏等级"}, "tier": 12, "type": "Cruiser"}}),
+        json!({"1": {"translations": {"zh-cn": "坏等级"}, "tier": "10", "type": "Cruiser"}}),
+        json!({"1": {"translations": {"zh-cn": "坏对象"}, "tier": 10, "type": 3}}),
     ];
     for ships in cases {
         let catalog = catalog_json("15.11", "20261214", ships);
@@ -394,7 +413,7 @@ async fn invalid_catalog_fields_are_rejected_without_touching_the_cache() {
     let mismatched_catalog = catalog_json(
         "15.11",
         "20260101",
-        json!({"1": {"name_zh-cn": "日期不符", "tier": 10, "type": "Cruiser"}}),
+        json!({"1": {"translations": {"zh-cn": "日期不符"}, "tier": 10, "type": "Cruiser"}}),
     );
     let mismatched = fixture(
         Client::Wargaming,
@@ -414,23 +433,23 @@ async fn invalid_catalog_fields_are_rejected_without_touching_the_cache() {
 
     let missing_date = serde_json::to_vec(&json!({
         "version": "15.11",
-        "ships": {"1": {"name_zh-cn": "缺日期", "tier": 10, "type": "Cruiser"}}
+        "ships": {"1": {"translations": {"zh-cn": "缺日期"}, "tier": 10, "type": "Cruiser"}}
     }))
     .expect("serialize catalog without date");
     let missing_version = serde_json::to_vec(&json!({
         "date": "20261214",
-        "ships": {"1": {"name_zh-cn": "缺版本", "tier": 10, "type": "Cruiser"}}
+        "ships": {"1": {"translations": {"zh-cn": "缺版本"}, "tier": 10, "type": "Cruiser"}}
     }))
     .expect("serialize catalog without version");
     let bad_date = catalog_json(
         "15.11",
         "20261314",
-        json!({"1": {"name_zh-cn": "坏日期", "tier": 10, "type": "Cruiser"}}),
+        json!({"1": {"translations": {"zh-cn": "坏日期"}, "tier": 10, "type": "Cruiser"}}),
     );
     let bad_version = catalog_json(
         "15.x",
         "20261214",
-        json!({"1": {"name_zh-cn": "坏版本", "tier": 10, "type": "Cruiser"}}),
+        json!({"1": {"translations": {"zh-cn": "坏版本"}, "tier": 10, "type": "Cruiser"}}),
     );
     for catalog in [missing_date, missing_version, bad_date, bad_version] {
         let current = fixture(
@@ -461,7 +480,7 @@ async fn corrupted_cache_falls_back_to_backup_then_bundled() {
     let catalog = catalog_json(
         "15.11",
         "20261214",
-        json!({"1": {"name_zh-cn": "缓存舰", "tier": 10, "type": "Cruiser"}}),
+        json!({"1": {"translations": {"zh-cn": "缓存舰"}, "tier": 10, "type": "Cruiser"}}),
     );
     let installed = fixture(
         Client::Wargaming,
@@ -511,13 +530,13 @@ async fn cache_localizes_names_and_class_labels() {
         "15.11",
         "20261214",
         json!({
-            "1": {"name_zh-cn": "天津", "name_zh-tw": "天津", "name_en-us": "Tianjin", "name_ja-jp": "天津", "name_de-de": "Tianjin", "name": "PZSC719", "tier": 9, "type": "Cruiser"},
-            "2": {"name_en-us": "Bogue", "name_zh-tw": " ", "name_de-de": "Bogue (alt)", "name": "BOGUE", "tier": 5, "type": "AirCarrier"},
-            "3": {"name": "Internal Only", "tier": 4, "type": "Destroyer"},
-            "4": {"tier": 2, "type": "Auxiliary"},
-            "5": {"name_zh-cn": "  ", "name_en-us": "", "name": "Fallback", "tier": 10, "type": "Submarine"},
-            "6": {"name_zh-cn": "未知舰种", "tier": 1, "type": "Weird"},
-            "7": {"name_zh-cn": "零等级", "name_es-mx": "Cero", "type": "Battleship"}
+            "1": {"translations": {"zh-cn": "天津", "zh-tw": "天津", "en-us": "Tianjin", "ja-jp": "天津", "de-de": "Tianjin", "ru-ru": "Тяньцзинь"}, "name": "PZSC719", "tier": 9, "type": "Cruiser"},
+            "2": {"name_en-us": "obsolete", "translations": {"en-us": "  Bogue ", "zh-tw": " ", "de-de": "Bogue (alt)"}, "name": "BOGUE", "tier": 5, "type": "AirCarrier"},
+            "3": {"translations": {}, "name": "Internal Only", "tier": 4, "type": "Destroyer"},
+            "4": {"translations": {}, "tier": 2, "type": "Auxiliary"},
+            "5": {"translations": {"zh-cn": "  ", "en-us": ""}, "name": "Fallback", "tier": 10, "type": "Submarine"},
+            "6": {"translations": {"zh-cn": "未知舰种"}, "tier": 1, "type": "Weird"},
+            "7": {"translations": {"zh-cn": "零等级", "es-mx": "Cero"}, "type": "Battleship"}
         }),
     );
     let installed = fixture(
@@ -544,27 +563,44 @@ async fn cache_localizes_names_and_class_labels() {
     assert_eq!(ships["1"].names["en"], "Tianjin");
     assert_eq!(ships["1"].names["ja"], "天津");
     assert_eq!(ships["1"].names["de"], "Tianjin");
+    assert_eq!(ships["1"].names["ru"], "Тяньцзинь");
+    assert_eq!(
+        ships["1"].index.as_deref(),
+        Some("PZSC719"),
+        "the downloaded catalogue's raw name is carried as the game ship index"
+    );
     assert_eq!(ships["2"].name, "Bogue");
+    assert_eq!(ships["2"].names["en"], "Bogue");
     assert_eq!(ships["2"].class, "航空母舰");
     assert!(
         !ships["2"].names.contains_key("zh-TW"),
         "blank names are ignored"
     );
     assert_eq!(ships["2"].names["de"], "Bogue (alt)");
+    assert_eq!(ships["2"].index.as_deref(), Some("BOGUE"));
     assert_eq!(ships["3"].name, "Internal Only");
     assert_eq!(ships["3"].class, "驱逐舰");
+    assert_eq!(
+        ships["3"].index, None,
+        "a value that is not a valid game index is ignored"
+    );
     assert!(
         ships["3"].names.is_empty(),
-        "old-style entries have no names map"
+        "empty translation objects leave the names map empty"
     );
     assert_eq!(ships["4"].name, "4");
     assert_eq!(ships["4"].class, "辅助舰");
+    assert_eq!(ships["4"].index, None);
     assert_eq!(ships["5"].name, "Fallback");
     assert_eq!(ships["5"].class, "潜艇");
     assert!(ships["5"].names.is_empty());
     assert_eq!(ships["6"].class, "Weird");
     assert_eq!(ships["7"].tier, 0);
     assert_eq!(ships["7"].names["es"], "Cero", "es-mx is accepted");
+    assert!(
+        !ships["7"].names.contains_key("ru"),
+        "missing Russian names are not invented"
+    );
     assert!(!ships["7"].names.contains_key("en"));
 }
 
@@ -581,6 +617,16 @@ fn bundled_lookup_reports_release_date_and_entries() {
         assert_eq!(
             catalog::effective_ships(directory.path(), client).len(),
             bundled.ships.len()
+        );
+        let effective = catalog::effective_ships(directory.path(), client);
+        let (id, index) = match client {
+            Client::Wargaming => ("3540956368", "PZSC719"),
+            Client::Lesta => ("4292851696", "PASA002"),
+        };
+        assert_eq!(
+            effective[id].index.as_deref(),
+            Some(index),
+            "bundled ships receive their index from the generated map"
         );
     }
 }
@@ -606,15 +652,7 @@ async fn legacy_cache_without_digest_upgrades_once_and_failure_keeps_it() {
         "15.11",
         "20261214",
         json!({
-            "1": {
-                "name_zh-cn": "新名称",
-                "name_zh-tw": "新名稱",
-                "name_en-us": "New Name",
-                "name_ja-jp": "新しい名前",
-                "name_de-de": "Neuer Name",
-                "tier": 10,
-                "type": "Cruiser"
-            }
+            "1": {"translations": {"zh-cn": "新名称", "zh-tw": "新名稱", "en-us": "New Name", "ja-jp": "新しい名前", "de-de": "Neuer Name"}, "tier": 10, "type": "Cruiser"}
         }),
     );
     let installed = fixture(
@@ -662,7 +700,7 @@ async fn legacy_cache_without_digest_upgrades_once_and_failure_keeps_it() {
         &catalog_json(
             "15.11",
             "20261214",
-            json!({"1": {"name_zh-cn": "坏名称", "tier": 10, "type": "Cruiser"}}),
+            json!({"1": {"translations": {"zh-cn": "坏名称"}, "tier": 10, "type": "Cruiser"}}),
         ),
         "ships_wg.json",
     );
@@ -684,6 +722,52 @@ async fn legacy_cache_without_digest_upgrades_once_and_failure_keeps_it() {
     assert_eq!(ships["1"].names["en"], "New Name");
 }
 
+#[tokio::test]
+async fn catalog_refresh_reports_scoped_archive_progress_and_cleans_up() {
+    let directory = TempDirectory::new("progress");
+    let catalog = catalog_json(
+        "15.11",
+        "20261214",
+        json!({
+            "3540956368": {"translations": {"zh-cn": "天津", "en-us": "Tianjin"}, "tier": 9, "type": "Cruiser"}
+        }),
+    );
+    let wg = fixture(
+        Client::Wargaming,
+        "15.11",
+        "20261214",
+        &catalog,
+        "ships_wg.json",
+    );
+    let archive_size = wg.archive.len() as u64;
+    let source = Downloader::fixtures([
+        (WG_MANIFEST.to_owned(), wg.manifest),
+        (wg.archive_url, wg.archive),
+    ]);
+    let events = Arc::new(Mutex::new(Vec::<TransferProgress>::new()));
+    let sink_events = Arc::clone(&events);
+    let sink = ProgressSink::new(move |event| {
+        sink_events.lock().expect("events").push(event);
+    });
+    let info =
+        catalog::refresh_with_progress(directory.path(), Client::Wargaming, &source, Some(&sink))
+            .await
+            .expect("progress catalog refresh");
+    assert_eq!(info.version, "15.11");
+    let events = events.lock().expect("events").clone();
+    assert!(!events.is_empty());
+    assert!(events.iter().all(|event| {
+        event.scope == "catalog:wargaming"
+            && event.kind == ProgressKind::Catalog
+            && event.client.as_deref() == Some("wargaming")
+            && event.total == Some(archive_size)
+    }));
+    assert_eq!(events.first().expect("start").received, 0);
+    let last = events.last().expect("completion");
+    assert_eq!(last.state, ProgressState::Completed);
+    assert_eq!(last.received, archive_size);
+}
+
 struct Fixture {
     manifest: Vec<u8>,
     archive_url: String,
@@ -695,11 +779,12 @@ fn fixture(client: Client, version: &str, date: &str, catalog: &[u8], member: &s
 }
 
 fn fixture_with_archive(client: Client, version: &str, date: &str, archive: Vec<u8>) -> Fixture {
-    let archive_url = format!(
-        "https://dl.localizedkorabli.org/tomatoradar/ships/{}-fixture.zip",
-        client_key(client)
-    );
     let digest = sha256_hex(&archive);
+    let archive_url = format!(
+        "https://dl.vulpestela.dev/openkorabli/tomatoradar/ships/{}/{version}-{}.zip",
+        client_key(client),
+        &digest[..12]
+    );
     let manifest = manifest_bytes(version, date, &archive_url, &digest);
     Fixture {
         manifest,

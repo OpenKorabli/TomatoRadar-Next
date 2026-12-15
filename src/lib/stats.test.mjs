@@ -232,6 +232,158 @@ test('ship sorting follows the active interface names', () => {
   assert.deepEqual(sorted('de'), ['B', 'A'], 'German falls back to English');
   assert.deepEqual(sorted('zh-CN'), ['A', 'B']);
   assert.deepEqual(sorted('zh-TW'), ['A', 'B']);
+  assert.deepEqual(sorted('ru'), ['B', 'A'], 'Russian falls back to English');
+});
+
+test('every column cycles through its initial direction, opposite and default', () => {
+  const initial = {
+    player: 'asc',
+    ship: 'asc',
+    battles: 'desc',
+    winRate: 'desc',
+    avgDamage: 'desc',
+  };
+  for (const [key, first] of Object.entries(initial)) {
+    const start = { key: 'default', direction: 'desc' };
+    const once = stats.nextSortState(start, key);
+    assert.deepEqual(once, { key, direction: first }, `${key} first`);
+    const twice = stats.nextSortState(once, key);
+    assert.deepEqual(
+      twice,
+      { key, direction: first === 'asc' ? 'desc' : 'asc' },
+      `${key} second`,
+    );
+    const three = stats.nextSortState(twice, key);
+    assert.deepEqual(three, { key: 'default', direction: 'desc' }, `${key} reset`);
+    assert.deepEqual(
+      stats.nextSortState(three, key),
+      { key, direction: first },
+      `${key} restarts`,
+    );
+    assert.deepEqual(
+      stats.nextSortState(twice, key === 'player' ? 'ship' : 'player'),
+      {
+        key: key === 'player' ? 'ship' : 'player',
+        direction: 'asc',
+      },
+      `${key} switching column restarts`,
+    );
+    assert.deepEqual(
+      stats.nextSortState(twice, key === 'battles' ? 'avgDamage' : 'battles'),
+      {
+        key: key === 'battles' ? 'avgDamage' : 'battles',
+        direction: 'desc',
+      },
+      `${key} switching to a statistic restarts`,
+    );
+  }
+});
+
+test('all statistic, player and ship columns keep missing values last', () => {
+  const names = (rows) => rows.map((entry) => entry.player.name);
+  const rows = [
+    row({
+      name: 'Alpha',
+      index: 0,
+      lookup: done({ battles: 300, winRate: 60, avgDamage: 70000 }),
+      ship: { name: 'Alpha', class: '巡洋舰', tier: 10 },
+    }),
+    row({
+      name: 'Bravo',
+      index: 1,
+      lookup: done({ battles: 100, winRate: 40, avgDamage: 30000 }),
+      ship: { name: 'Bravo', class: '驱逐舰', tier: 8 },
+    }),
+    row({
+      name: 'Charlie',
+      index: 2,
+      lookup: done({ battles: 500, winRate: 50, avgDamage: 50000 }),
+      ship: { name: 'Charlie', class: '战列舰', tier: 9 },
+    }),
+    row({ name: 'Missing', index: 3, lookup: done({ status: 'hidden' }) }),
+    row({ name: 'Partial', index: 4, lookup: done({ avgDamage: null }) }),
+  ];
+
+  for (const metric of ['account', 'ship']) {
+    for (const key of ['battles', 'winRate', 'avgDamage']) {
+      for (const direction of ['asc', 'desc']) {
+        const sorted = stats.sortRows(rows, { key, direction }, metric);
+        assert.equal(sorted.length, rows.length, `${metric} ${key} keeps rows`);
+        const valueOf = (entry) =>
+          ({
+            battles: stats.metricBattles(entry, metric),
+            winRate: stats.metricRate(entry, metric),
+            avgDamage: stats.metricDamage(entry, metric),
+          })[key];
+        const knownCount = sorted.filter((entry) => valueOf(entry) !== null).length;
+        assert.ok(knownCount >= 3, `${metric} ${key} keeps known rows`);
+        assert.ok(
+          sorted
+            .slice(0, knownCount)
+            .every((entry) => valueOf(entry) !== null),
+          `${metric} ${key} ${direction} puts known rows first`,
+        );
+        assert.ok(
+          sorted
+            .slice(knownCount)
+            .every((entry) => valueOf(entry) === null),
+          `${metric} ${key} ${direction} keeps missing values last`,
+        );
+      }
+    }
+  }
+
+  assert.deepEqual(
+    names(stats.sortRows(rows, { key: 'player', direction: 'asc' }, 'account')),
+    ['Alpha', 'Bravo', 'Charlie', 'Missing', 'Partial'],
+  );
+  assert.deepEqual(
+    names(stats.sortRows(rows, { key: 'player', direction: 'desc' }, 'account')),
+    ['Partial', 'Missing', 'Charlie', 'Bravo', 'Alpha'],
+  );
+  for (const direction of ['asc', 'desc']) {
+    const sorted = names(
+      stats.sortRows(rows, { key: 'ship', direction }, 'account'),
+    );
+    assert.deepEqual(
+      sorted.slice(3).sort(),
+      ['Missing', 'Partial'],
+      `missing ships stay after known ships (${direction})`,
+    );
+  }
+});
+
+test('Russian ship sorting follows the Russian names', () => {
+  const rows = [
+    row({
+      name: 'A',
+      index: 0,
+      ship: {
+        name: 'Альфа',
+        class: '巡洋舰',
+        tier: 10,
+        names: { ru: 'Альфа', en: 'Zulu' },
+      },
+      lookup: done(),
+    }),
+    row({
+      name: 'B',
+      index: 1,
+      ship: {
+        name: 'Якорь',
+        class: '巡洋舰',
+        tier: 10,
+        names: { ru: 'Якорь', en: 'Alpha' },
+      },
+      lookup: done(),
+    }),
+  ];
+  const sorted = (locale) =>
+    stats
+      .sortRows(rows, { key: 'ship', direction: 'asc' }, 'account', locale)
+      .map((entry) => entry.player.name);
+  assert.deepEqual(sorted('ru'), ['A', 'B']);
+  assert.deepEqual(sorted('en'), ['B', 'A']);
 });
 
 test('default sorting keeps humans stable before AI without mutating input', () => {

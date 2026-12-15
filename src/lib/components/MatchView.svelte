@@ -2,6 +2,7 @@
   import { innerHeight, innerWidth } from 'svelte/reactivity/window';
   import { openPlayerProfile } from '../api';
   import type {
+    GameTextResponse,
     Preferences,
     ProfileSite,
     Region,
@@ -11,11 +12,15 @@
   import {
     formatNumber,
     formatRate,
-    mapTitle,
-    modeLabel,
     regionLabel,
     timeLabel,
   } from '../format';
+  import {
+    gameMapLabel,
+    gameModeLabel,
+    gameShipLabel,
+    gameSortText,
+  } from '../game-text';
   import {
     buildRows,
     metricRate,
@@ -31,7 +36,6 @@
   } from '../stats';
   import { splitTeams } from '../match';
   import { pointAnchor, profileAccountId, type AnchorRect } from '../profile';
-  import { shipNameFor } from '../ship-names';
   import type { ChartMode } from '../chart';
   import { t, tPlural, type Locale } from '../i18n';
   import Chart from './Chart.svelte';
@@ -42,6 +46,8 @@
 
   let {
     locale,
+    gameLocale,
+    gameText,
     roster,
     preferences,
     lookups,
@@ -74,6 +80,8 @@
     onProfileError,
   }: {
     locale: Locale;
+    gameLocale: Locale;
+    gameText: GameTextResponse;
     roster: Roster;
     preferences: Preferences;
     lookups: Record<string, Lookup>;
@@ -121,7 +129,13 @@
   // humans-first rule and keeps its roster order under explicit table sorts.
   const unknownSorted = $derived(
     sort.key === 'default'
-      ? sortRows(unknownRows, sort, metric, locale)
+      ? sortRows(
+          unknownRows,
+          sort,
+          metric,
+          gameLocale,
+          gameSortText(gameText),
+        )
       : unknownRows,
   );
 
@@ -385,7 +399,7 @@
 
   function unknownShip(row: Row): string {
     return (
-      shipNameFor(row.ship, locale) ??
+      gameShipLabel(gameText, row.ship, row.player.shipId, gameLocale) ??
       row.player.shipId ??
       t(locale, 'match.unknownShip')
     );
@@ -395,6 +409,8 @@
 {#snippet allyTable()}
   <TeamTable
     {locale}
+    {gameLocale}
+    {gameText}
     title={t(locale, 'match.teamAlly')}
     tone="ally"
     {preferences}
@@ -413,6 +429,8 @@
 {#snippet enemyTable()}
   <TeamTable
     {locale}
+    {gameLocale}
+    {gameText}
     title={t(locale, 'match.teamEnemy')}
     tone="enemy"
     {preferences}
@@ -432,7 +450,7 @@
   <div class="match-top">
     <header class="match-head">
       <button
-        class="circle-back"
+        class="circle-back metro-circle-back"
         type="button"
         onclick={onHome}
         aria-label={t(locale, 'match.back')}
@@ -442,9 +460,11 @@
         <Icon name="back" size={19} />
       </button>
       <div class="title-block">
-        <h1 data-testid="map-title">{mapTitle(roster.mapName, locale)}</h1>
+        <h1 data-testid="map-title"
+          >{gameMapLabel(gameText, roster.mapName, gameLocale)}</h1
+        >
         <div class="match-meta" data-testid="match-meta">
-          <span>{modeLabel(roster.matchGroup, locale)}</span>
+          <span>{gameModeLabel(gameText, roster.matchGroup, gameLocale)}</span>
           {#if timeLabel(roster.dateTime)}<span class="sep">·</span><span>{timeLabel(roster.dateTime)}</span>{/if}
           <span class="sep">·</span><span
             >{tPlural(
@@ -475,7 +495,7 @@
         <span>{error}</span>
         <button
           type="button"
-          class="dismiss"
+          class="dismiss metro-icon-button metro-compact"
           onclick={onDismissError}
           aria-label={t(locale, 'app.closeNotice')}
         >×</button>
@@ -487,7 +507,7 @@
         <span class="offline-title">{t(locale, 'match.offline')}</span>
         <button
           type="button"
-          class="text-action"
+          class="text-action metro-button metro-primary"
           onclick={onRequestNetwork}
           data-testid="offline-network"
         >
@@ -503,6 +523,7 @@
         >
           <button
             type="button"
+            class="metro-choice metro-compact"
             class:active={metric === 'account'}
             aria-pressed={metric === 'account'}
             onclick={() => onMetric('account')}
@@ -513,6 +534,7 @@
           </button>
           <button
             type="button"
+            class="metro-choice metro-compact"
             class:active={metric === 'ship'}
             aria-pressed={metric === 'ship'}
             onclick={() => onMetric('ship')}
@@ -525,6 +547,7 @@
         {#if chartVisible && hasChartData}
           <label class="mode-field">
             <select
+              class="metro-select metro-compact"
               value={chartMode}
               onchange={(event) => onChartMode((event.currentTarget as HTMLSelectElement).value as ChartMode)}
               aria-label={t(locale, 'match.chartModeAria')}
@@ -557,7 +580,7 @@
         {#if loadingCount === 0 && failedCount > 0}
           <button
             type="button"
-            class="text-action"
+            class="text-action metro-button"
             onclick={onRetry}
             title={t(locale, 'match.retryTitle')}
             aria-label={t(locale, 'match.retryTitle')}
@@ -573,6 +596,8 @@
         <div class="chart-center" data-testid="chart">
           <Chart
             {locale}
+            {gameLocale}
+            {gameText}
             mode={chartMode}
             {metric}
             allies={allyRows}
@@ -586,6 +611,8 @@
         <div class="chart-strip" data-testid="chart">
           <Chart
             {locale}
+            {gameLocale}
+            {gameText}
             mode={chartMode}
             {metric}
             allies={allyRows}
@@ -728,6 +755,8 @@
   {#if hoverRow && hoverRef}
     <PlayerDetail
       {locale}
+      {gameLocale}
+      {gameText}
       row={hoverRow}
       {preferences}
       anchor={hoverRef.anchor}
@@ -740,6 +769,8 @@
   {#if menuRow && menuRef}
     <PlayerMenu
       {locale}
+      {gameLocale}
+      {gameText}
       row={menuRow}
       client={roster.client}
       region={statsRegion}
@@ -776,32 +807,9 @@
     margin-bottom: 4px;
   }
 
-  .circle-back {
-    display: grid;
-    place-items: center;
-    flex: none;
+  .match-head .circle-back {
     width: 38px;
     height: 38px;
-    padding: 0;
-    border: 1.5px solid var(--border-strong);
-    border-radius: 50%;
-    background: transparent;
-    color: var(--text);
-    cursor: pointer;
-  }
-
-  .circle-back:hover {
-    border-color: var(--text);
-    background: var(--surface-hover);
-  }
-
-  .circle-back:active {
-    background: var(--surface-active);
-  }
-
-  .circle-back:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 3px;
   }
 
   .title-block {
@@ -856,7 +864,7 @@
     border-left: 4px solid var(--error-border);
     background: var(--error-bg);
     color: var(--error-text);
-    font-size: 11px;
+    font-size: 11.5px;
   }
 
   .error-band span {
@@ -864,16 +872,8 @@
     min-width: 0;
   }
 
-  .dismiss {
+  .error-band .dismiss {
     flex: none;
-    width: 20px;
-    height: 20px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--error-text);
-    font-size: 15px;
-    line-height: 1;
   }
 
   .chart-bar {
@@ -888,41 +888,7 @@
   .pivot {
     display: flex;
     flex: none;
-  }
-
-  .pivot button {
-    height: 24px;
-    padding: 0 12px;
-    border: 1px solid var(--metro-block-bg);
-    background: var(--metro-block-bg);
-    color: var(--metro-block-text);
-    font: inherit;
-    font-size: 11px;
-    letter-spacing: 0.06em;
-    cursor: pointer;
-  }
-
-  .pivot button + button {
-    border-left: 0;
-  }
-
-  .pivot button:hover,
-  .pivot button:focus,
-  .pivot button:focus-visible,
-  .pivot button.active {
-    border-color: var(--metro-accent);
-    background: var(--metro-accent);
-    color: var(--metro-on-accent);
-  }
-
-  .pivot button:active {
-    border-color: var(--metro-accent-pressed);
-    background: var(--metro-accent-pressed);
-  }
-
-  .pivot button:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
+    gap: 2px;
   }
 
   .mode-field {
@@ -930,44 +896,11 @@
     align-items: center;
     gap: 7px;
     flex: none;
+    min-width: 0;
   }
 
-  .mode-field select {
-    height: 24px;
-    max-width: 240px;
-    padding: 0 6px;
-    border: 1px solid var(--metro-accent);
-    background: var(--metro-accent);
-    color: var(--metro-on-accent);
-    font: inherit;
-    font-size: 10.5px;
-  }
-
-  .mode-field select option {
-    background: var(--control-bg);
-    color: var(--text);
-  }
-
-  .mode-field select option:hover,
-  .mode-field select option:focus,
-  .mode-field select option:checked {
-    background: var(--metro-accent);
-    color: var(--metro-on-accent);
-  }
-
-  .mode-field select:hover {
-    border-color: var(--metro-accent-hover);
-    background: var(--metro-accent-hover);
-  }
-
-  .mode-field select:active {
-    border-color: var(--metro-accent-pressed);
-    background: var(--metro-accent-pressed);
-  }
-
-  .mode-field select:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 1px;
+  .mode-field select.metro-select {
+    max-width: 360px;
   }
 
   .chart-strip {
@@ -1030,22 +963,6 @@
   .text-action {
     flex: none;
     margin-left: auto;
-    padding: 4px 10px;
-    border: 1px solid var(--selected-border);
-    background: transparent;
-    color: var(--selected-text);
-    font: inherit;
-    font-size: 10.5px;
-    cursor: pointer;
-  }
-
-  .text-action:hover {
-    background: var(--selected-bg);
-  }
-
-  .text-action:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
   }
 
   .teams {
@@ -1230,8 +1147,8 @@
       gap: 9px;
     }
 
-    .mode-field select {
-      max-width: 200px;
+    .mode-field select.metro-select {
+      max-width: 320px;
     }
 
     .teams {

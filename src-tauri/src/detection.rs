@@ -25,6 +25,14 @@ const CLIENT_RUNNER_LOG: &str = "clientrunner.log";
 const WOWS_MARKER: &str = "WorldOfWarships.exe";
 const MK_MARKER: &str = "Korabli.exe";
 
+pub(crate) fn has_client_executable(root: &Path, client: Client) -> bool {
+    root.join(match client {
+        Client::Wargaming => WOWS_MARKER,
+        Client::Lesta => MK_MARKER,
+    })
+    .is_file()
+}
+
 /// Result of inspecting a user-selected game root or replay folder.
 ///
 /// `None` means the folder did not contain exactly one known client marker,

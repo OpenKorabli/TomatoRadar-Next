@@ -1,5 +1,11 @@
 import { getVersion } from '@tauri-apps/api/app';
+import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+
+/** Payload of one native ordinary-close request. */
+export interface ClosePromptPayload {
+  trayAvailable: boolean;
+}
 
 /**
  * True only inside the Tauri webview, where the window API and the native
@@ -72,5 +78,22 @@ export async function applicationVersion(): Promise<string | null> {
     return typeof version === 'string' && version.length > 0 ? version : null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * Subscribes to one native event and returns its teardown.
+ *
+ * Outside the desktop runtime, or when Tauri rejects the registration, the
+ * returned function is a harmless no-op so browser previews keep working.
+ */
+export async function listenDesktop<T>(
+  event: string,
+  handler: (payload: T) => void,
+): Promise<() => void> {
+  try {
+    return await listen<T>(event, (message) => handler(message.payload));
+  } catch {
+    return () => {};
   }
 }

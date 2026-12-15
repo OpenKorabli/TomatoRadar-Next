@@ -37,6 +37,32 @@ export interface SortState {
   direction: 'asc' | 'desc';
 }
 
+/** First direction used when a column becomes the active sort. */
+export function sortInitialDirection(key: SortKey): 'asc' | 'desc' {
+  return key === 'player' || key === 'ship' ? 'asc' : 'desc';
+}
+
+/**
+ * Advances a column through its three-click cycle.
+ *
+ * A new column starts with its own initial direction. Clicking the active
+ * column again flips the direction, and the third click returns to the default
+ * order with the original humans-then-AI grouping.
+ */
+export function nextSortState(current: SortState, key: SortKey): SortState {
+  if (key === 'default') {
+    return { key: 'default', direction: 'desc' };
+  }
+  const initial = sortInitialDirection(key);
+  if (current.key !== key) {
+    return { key, direction: initial };
+  }
+  if (current.direction === initial) {
+    return { key, direction: initial === 'asc' ? 'desc' : 'asc' };
+  }
+  return { key: 'default', direction: 'desc' };
+}
+
 export type Lookup =
   | { state: 'loading' }
   | { state: 'done'; stats: Stats }
@@ -409,6 +435,12 @@ function sortValue(
   }
 }
 
+/** Optional display-name overrides supplied by game text resolution. */
+export interface SortText {
+  playerName?: (raw: string, row: Row) => string;
+  shipName?: (ship: ShipInfo, row: Row) => string | null;
+}
+
 /**
  * Sorts a team without ever hiding rows.
  *
@@ -422,8 +454,11 @@ export function sortRows(
   state: SortState,
   metric: MetricSet,
   locale: Locale = 'zh-CN',
+  text?: SortText,
 ): Row[] {
   const result = [...rows];
+  const playerName = (row: Row): string =>
+    text?.playerName?.(row.player.name, row) ?? row.player.name;
   if (state.key === 'default') {
     return [
       ...result.filter((row) => !row.bot),
@@ -433,14 +468,14 @@ export function sortRows(
   const direction = state.direction === 'asc' ? 1 : -1;
   if (state.key === 'player') {
     return result.sort(
-      (left, right) => direction * compareText(left.player.name, right.player.name),
+      (left, right) => direction * compareText(playerName(left), playerName(right)),
     );
   }
   if (state.key === 'ship') {
     return result.sort((left, right) => {
       if (!left.ship || !right.ship) {
         if (left.ship === right.ship) {
-          return direction * compareText(left.player.name, right.player.name);
+          return direction * compareText(playerName(left), playerName(right));
         }
         return left.ship ? -1 : 1;
       }
@@ -450,12 +485,18 @@ export function sortRows(
       if (left.ship.tier !== right.ship.tier) {
         return direction * (left.ship.tier - right.ship.tier);
       }
-      const leftName = shipNameFor(left.ship, locale) ?? left.ship.name;
-      const rightName = shipNameFor(right.ship, locale) ?? right.ship.name;
+      const leftName =
+        text?.shipName?.(left.ship, left) ??
+        shipNameFor(left.ship, locale) ??
+        left.ship.name;
+      const rightName =
+        text?.shipName?.(right.ship, right) ??
+        shipNameFor(right.ship, locale) ??
+        right.ship.name;
       if (leftName !== rightName) {
         return direction * compareShipName(leftName, rightName, locale);
       }
-      return direction * compareText(left.player.name, right.player.name);
+      return direction * compareText(playerName(left), playerName(right));
     });
   }
   return result.sort((left, right) => {
@@ -463,13 +504,13 @@ export function sortRows(
     const rightValue = sortValue(right, state.key, metric);
     if (leftValue === null || rightValue === null) {
       if (leftValue === rightValue) {
-        return compareText(left.player.name, right.player.name);
+        return compareText(playerName(left), playerName(right));
       }
       return leftValue === null ? 1 : -1;
     }
     if (leftValue !== rightValue) {
       return direction * (leftValue < rightValue ? -1 : 1);
     }
-    return compareText(left.player.name, right.player.name);
+    return compareText(playerName(left), playerName(right));
   });
 }

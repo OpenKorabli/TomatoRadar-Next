@@ -6,30 +6,53 @@
     updateErrorKey,
     type UpdateView,
   } from '../update';
+  import type { TransferProgress } from '../progress';
+  import type { FeedbackSite } from '../feedback';
   import Icon from './Icon.svelte';
+  import ProgressBar from './ProgressBar.svelte';
   import Switch from './Switch.svelte';
 
   let {
     locale,
     version,
+    storeManaged,
     update,
+    progress,
     autoCheckUpdates,
     onCheckUpdate,
     onInstallUpdate,
     onToggleAutoCheck,
+    onOpenFeedback,
     onClose,
   }: {
     locale: Locale;
     version: string | null;
+    storeManaged: boolean | null;
     update: UpdateView;
+    progress: TransferProgress | null;
     autoCheckUpdates: boolean;
     onCheckUpdate: () => void;
     onInstallUpdate: () => void;
     onToggleAutoCheck: () => void;
+    onOpenFeedback: (site: FeedbackSite) => Promise<void>;
     onClose: () => void;
   } = $props();
 
   let backButton: HTMLButtonElement | undefined = $state();
+  let feedbackBusy = $state<FeedbackSite | null>(null);
+  let feedbackError = $state(false);
+
+  const FEEDBACK_ITEMS: readonly {
+    site: FeedbackSite;
+    label:
+      | 'about.feedbackIssues'
+      | 'about.feedbackDiscord'
+      | 'about.feedbackQq';
+  }[] = [
+    { site: 'issues', label: 'about.feedbackIssues' },
+    { site: 'discord', label: 'about.feedbackDiscord' },
+    { site: 'qq', label: 'about.feedbackQq' },
+  ];
 
   $effect(() => {
     backButton?.focus();
@@ -59,12 +82,27 @@
       first.focus();
     }
   }
+
+  async function openFeedbackSite(site: FeedbackSite) {
+    if (feedbackBusy !== null) {
+      return;
+    }
+    feedbackBusy = site;
+    feedbackError = false;
+    try {
+      await onOpenFeedback(site);
+    } catch {
+      feedbackError = true;
+    } finally {
+      feedbackBusy = null;
+    }
+  }
 </script>
 
 <div class="flyout-layer">
-  <div class="overlay" role="presentation" onclick={onClose}></div>
+  <div class="overlay metro-overlay" role="presentation" onclick={onClose}></div>
   <div
-    class="flyout"
+    class="flyout metro-panel"
     role="dialog"
     tabindex="-1"
     aria-modal="true"
@@ -74,7 +112,7 @@
   >
     <header class="flyout-head">
       <button
-        class="circle-back"
+        class="circle-back metro-circle-back"
         type="button"
         bind:this={backButton}
         onclick={onClose}
@@ -100,89 +138,132 @@
 
       <p class="purpose">{t(locale, 'about.purpose')}</p>
 
-      <section class="group update-group" data-testid="update-section">
-        <h4>{t(locale, 'update.title')}</h4>
-        <div class="line-setting" data-testid="update-auto">
-          <span class="line-copy">{t(locale, 'update.autoCheck')}</span>
-          <Switch
-            checked={autoCheckUpdates}
-            onToggle={onToggleAutoCheck}
-            label={t(locale, 'update.autoCheck')}
-          />
-        </div>
-        <p
-          class="update-status"
-          data-testid="update-status"
-          data-phase={update.phase}
-        >
-          {#if update.checking}
-            {t(locale, 'update.checking')}
-          {:else if update.phase === 'unconfigured'}
-            {t(locale, 'update.unconfigured')}
-          {:else if update.phase === 'current'}
-            {t(locale, 'update.current')}
-          {:else if update.phase === 'available' && update.version}
-            {t(locale, 'update.available', { version: update.version })}
-          {:else}
-            {t(locale, 'update.idle')}
-          {/if}
-        </p>
-        {#if update.phase === 'available' && update.version}
-          <div class="update-offer" data-testid="update-offer">
-            {#if update.notes}
-              <p class="update-notes-title">{t(locale, 'update.notes')}</p>
-              <p class="update-notes">{update.notes}</p>
-            {/if}
-            <p class="update-warning">{t(locale, 'update.installWarning')}</p>
-            <div class="update-actions">
-              <button
-                class="update-install"
-                type="button"
-                onclick={onInstallUpdate}
-                disabled={!canInstallUpdate(update)}
-                aria-label={t(locale, 'update.installAria', {
-                  version: update.version,
-                })}
-                data-testid="update-install"
-              >
-                {update.installing
-                  ? t(locale, 'update.installing')
-                  : t(locale, 'update.install')}
-              </button>
-              <button
-                class="update-later"
-                type="button"
-                onclick={onClose}
-                disabled={update.installing}
-                data-testid="update-later"
-              >
-                {t(locale, 'update.later')}
-              </button>
-            </div>
+      {#if storeManaged}
+        <p class="purpose" data-testid="store-updates">{t(locale, 'update.store')}</p>
+      {:else if storeManaged === false}
+        <section class="group update-group" data-testid="update-section">
+          <h4 class="metro-group-title">{t(locale, 'update.title')}</h4>
+          <div class="line-setting" data-testid="update-auto">
+            <span class="line-copy">{t(locale, 'update.autoCheck')}</span>
+            <Switch
+              checked={autoCheckUpdates}
+              onToggle={onToggleAutoCheck}
+              label={t(locale, 'update.autoCheck')}
+            />
           </div>
-        {/if}
-        <div class="update-footer">
-          <button
-            class="update-check"
-            type="button"
-            onclick={onCheckUpdate}
-            disabled={!canCheckUpdate(update)}
-            data-testid="update-check"
+          <p
+            class="update-status"
+            data-testid="update-status"
+            data-phase={update.phase}
           >
-            {update.checking
-              ? t(locale, 'update.checking')
-              : t(locale, 'update.check')}
-          </button>
+            {#if update.checking}
+              {t(locale, 'update.checking')}
+            {:else if update.phase === 'unconfigured'}
+              {t(locale, 'update.unconfigured')}
+            {:else if update.phase === 'current'}
+              {t(locale, 'update.current')}
+            {:else if update.phase === 'available' && update.version}
+              {t(locale, 'update.available', { version: update.version })}
+            {:else}
+              {t(locale, 'update.idle')}
+            {/if}
+          </p>
+          {#if update.phase === 'available' && update.version}
+            <div class="update-offer" data-testid="update-offer">
+              {#if update.notes}
+                <p class="update-notes-title">{t(locale, 'update.notes')}</p>
+                <p class="update-notes">{update.notes}</p>
+              {/if}
+              <p class="update-warning">{t(locale, 'update.installWarning')}</p>
+              {#if update.installing}
+                <div class="update-progress">
+                  <ProgressBar
+                    {locale}
+                    label={t(locale, 'update.installing')}
+                    {progress}
+                    testid="update-progress"
+                  />
+                </div>
+              {/if}
+              <div class="update-actions">
+                <button
+                  class="update-install metro-button metro-primary"
+                  type="button"
+                  onclick={onInstallUpdate}
+                  disabled={!canInstallUpdate(update)}
+                  aria-label={t(locale, 'update.installAria', {
+                    version: update.version,
+                  })}
+                  data-testid="update-install"
+                >
+                  {update.installing
+                    ? t(locale, 'update.installing')
+                    : t(locale, 'update.install')}
+                </button>
+                <button
+                  class="update-later metro-button"
+                  type="button"
+                  onclick={onClose}
+                  disabled={update.installing}
+                  data-testid="update-later"
+                >
+                  {t(locale, 'update.later')}
+                </button>
+              </div>
+            </div>
+          {/if}
+          <div class="update-footer">
+            <button
+              class="update-check metro-button"
+              type="button"
+              onclick={onCheckUpdate}
+              disabled={!canCheckUpdate(update)}
+              data-testid="update-check"
+            >
+              {update.checking
+                ? t(locale, 'update.checking')
+                : t(locale, 'update.check')}
+            </button>
+          </div>
+          {#if update.error}
+            <p class="update-error" role="alert" data-testid="update-error">
+              {t(locale, updateErrorKey(update.error.code, update.error.kind))}
+            </p>
+          {/if}
+        </section>
+      {/if}
+
+      <section
+        class="group feedback-section"
+        data-testid="feedback-section"
+      >
+        <h4 class="metro-group-title">{t(locale, 'about.feedback')}</h4>
+        <p class="feedback-help">{t(locale, 'about.feedbackHelp')}</p>
+        <div class="feedback-actions">
+          {#each FEEDBACK_ITEMS as item (item.site)}
+            <button
+              class="feedback-link metro-button"
+              type="button"
+              disabled={feedbackBusy !== null}
+              onclick={() => void openFeedbackSite(item.site)}
+              aria-label={`${t(locale, item.label)} — ${t(locale, 'about.feedbackOpenHint')}`}
+              title={t(locale, 'about.feedbackOpenHint')}
+              data-testid={`feedback-${item.site}`}
+            >
+              <span>{t(locale, item.label)}</span>
+              <span class="feedback-arrow" aria-hidden="true">↗</span>
+            </button>
+          {/each}
         </div>
-        {#if update.error}
-          <p class="update-error" role="alert" data-testid="update-error">
-            {t(locale, updateErrorKey(update.error.code, update.error.kind))}
+        {#if feedbackError}
+          <p class="feedback-error" role="alert" data-testid="feedback-error">
+            {t(locale, 'about.feedbackError')}
           </p>
         {/if}
       </section>
 
       <section class="group">
-        <h4>{t(locale, 'about.sources')}</h4>
+        <h4 class="metro-group-title">{t(locale, 'about.sources')}</h4>
         <p class="repo">{t(locale, 'about.repo')}</p>
         <p class="repo-url">https://github.com/OpenKorabli/TomatoRadar-Next</p>
         <p class="credit license" data-testid="about-license">{t(locale, 'about.license')}</p>
@@ -199,12 +280,6 @@
     z-index: 20;
   }
 
-  .overlay {
-    position: absolute;
-    inset: 0;
-    background: var(--overlay);
-  }
-
   .flyout {
     position: absolute;
     top: 0;
@@ -215,8 +290,6 @@
     width: 430px;
     max-width: 94vw;
     border-left: 1px solid var(--border);
-    background: var(--surface);
-    color: var(--text);
   }
 
   .flyout-head {
@@ -226,34 +299,6 @@
     flex: none;
     padding: 15px 20px 11px;
     border-bottom: 1px solid var(--border-subtle);
-  }
-
-  .circle-back {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 34px;
-    height: 34px;
-    padding: 0;
-    border: 1.5px solid var(--border-strong);
-    border-radius: 50%;
-    background: transparent;
-    color: var(--text);
-    cursor: pointer;
-  }
-
-  .circle-back:hover {
-    border-color: var(--text);
-    background: var(--surface-hover);
-  }
-
-  .circle-back:active {
-    background: var(--surface-active);
-  }
-
-  .circle-back:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 3px;
   }
 
   .flyout-head h2 {
@@ -296,7 +341,7 @@
   .version {
     margin: 8px 0 0;
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: 11.5px;
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.05em;
   }
@@ -304,7 +349,7 @@
   .purpose {
     margin: 22px 0 0;
     color: var(--text-secondary);
-    font-size: 12px;
+    font-size: 13px;
     line-height: 1.75;
   }
 
@@ -314,19 +359,14 @@
     border-top: 1px solid var(--border-subtle);
   }
 
-  .group h4 {
+  .group .metro-group-title {
     margin: 0 0 9px;
-    color: var(--text);
-    font-family: 'Segoe UI Semibold', 'Microsoft YaHei UI', sans-serif;
-    font-size: 13px;
-    font-weight: 600;
-    letter-spacing: 0.1em;
   }
 
   .repo {
     margin: 0;
     color: var(--text-muted);
-    font-size: 10.5px;
+    font-size: 11.5px;
     letter-spacing: 0.05em;
   }
 
@@ -334,7 +374,7 @@
     margin: 3px 0 0;
     color: var(--info);
     font-family: 'Cascadia Mono', 'Consolas', monospace;
-    font-size: 10.5px;
+    font-size: 11.5px;
     overflow-wrap: anywhere;
     user-select: text;
   }
@@ -342,7 +382,7 @@
   .credit {
     margin: 12px 0 0;
     color: var(--text-muted);
-    font-size: 10.5px;
+    font-size: 11.5px;
     line-height: 1.65;
   }
 
@@ -361,13 +401,13 @@
 
   .line-copy {
     color: var(--text);
-    font-size: 12px;
+    font-size: 13px;
   }
 
   .update-status {
     margin: 0;
     color: var(--text-secondary);
-    font-size: 11.5px;
+    font-size: 13px;
     line-height: 1.5;
   }
 
@@ -384,7 +424,7 @@
   .update-notes-title {
     margin: 0;
     color: var(--text-muted);
-    font-size: 10px;
+    font-size: 11.5px;
     letter-spacing: 0.08em;
   }
 
@@ -396,7 +436,7 @@
     border: 1px solid var(--border-subtle);
     background: var(--control-bg);
     color: var(--text-secondary);
-    font-size: 10.5px;
+    font-size: 13px;
     line-height: 1.55;
     overflow-wrap: anywhere;
     white-space: pre-wrap;
@@ -406,8 +446,13 @@
   .update-warning {
     margin: 0;
     color: var(--warn-text);
-    font-size: 10.5px;
+    font-size: 11.5px;
     line-height: 1.5;
+  }
+
+  .update-progress {
+    display: flex;
+    min-width: 0;
   }
 
   .update-actions {
@@ -416,78 +461,42 @@
     gap: 8px;
   }
 
-  .update-install {
-    height: 32px;
-    padding: 0 14px;
-    border: 1px solid var(--selected-border);
-    background: var(--selected-bg);
-    color: var(--selected-text);
-    font: inherit;
-    font-size: 11px;
-    cursor: pointer;
-  }
-
-  .update-install:hover:not(:disabled) {
-    background: var(--selected-bg-hover);
-  }
-
-  .update-install:disabled {
-    opacity: 0.55;
-    cursor: wait;
-  }
-
-  .update-later {
-    height: 32px;
-    padding: 0 14px;
-    border: 1px solid var(--control-border);
-    background: transparent;
-    color: var(--text);
-    font: inherit;
-    font-size: 11px;
-    cursor: pointer;
-  }
-
-  .update-later:hover:not(:disabled) {
-    border-color: var(--text);
-    background: var(--surface-hover);
-  }
-
-  .update-later:disabled {
-    opacity: 0.55;
-    cursor: default;
-  }
-
-  .update-check {
-    height: 30px;
-    padding: 0 12px;
-    border: 1px solid var(--selected-border);
-    background: transparent;
-    color: var(--selected-text);
-    font: inherit;
-    font-size: 11px;
-    cursor: pointer;
-  }
-
-  .update-check:hover:not(:disabled) {
-    background: var(--selected-bg);
-  }
-
-  .update-check:disabled {
-    opacity: 0.55;
-    cursor: wait;
-  }
-
-  .update-install:focus-visible,
-  .update-later:focus-visible,
-  .update-check:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
-  }
-
   .update-error {
     margin: 0;
     color: var(--danger-text);
-    font-size: 10.5px;
+    font-size: 11.5px;
+    line-height: 1.5;
+  }
+
+  .feedback-help {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: 13px;
+    line-height: 1.55;
+  }
+
+  .feedback-actions {
+    display: grid;
+    gap: 6px;
+    margin-top: 10px;
+  }
+
+  .feedback-actions .feedback-link {
+    justify-content: space-between;
+    line-height: 1.35;
+    text-align: left;
+  }
+
+  .feedback-arrow {
+    flex: none;
+    font-size: 13px;
+    line-height: 1;
+  }
+
+  .feedback-error {
+    margin: 8px 0 0;
+    color: var(--danger-text);
+    font-size: 11.5px;
     line-height: 1.5;
   }
 

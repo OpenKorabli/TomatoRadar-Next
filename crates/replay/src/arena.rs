@@ -73,6 +73,7 @@ pub(crate) fn parse_arena_json(
     data: &[u8],
     client: Client,
     hints: &Hints,
+    clans: Option<&crate::wows_arena::Clans<'_>>,
 ) -> Result<Roster, ReplayError> {
     let value = parse_json(data)?;
     let object = value
@@ -116,6 +117,21 @@ pub(crate) fn parse_arena_json(
             .and_then(relation_from_value)
             .unwrap_or(Relation::Unknown);
         players.push(Player {
+            clan: object
+                .get("clanTag")
+                .and_then(Value::as_str)
+                .and_then(|tag| {
+                    crate::Clan::from_fields(
+                        tag,
+                        first_i64(object, &["clanID", "clanId"]),
+                        first_i64(object, &["clanColor"]),
+                    )
+                })
+                .or_else(|| {
+                    // Pair the two live files by both vehicle id and nickname.
+                    let vehicle = first_i64(object, &["id"])?;
+                    clans?.get(&(name, vehicle)).cloned()
+                }),
             name: name.to_owned(),
             ship_id,
             account_id,

@@ -381,6 +381,7 @@ fn serde_uses_camel_case_field_names_and_variant_names() {
         map_name: None,
         players: vec![Player {
             name: "Self".to_owned(),
+            clan: None,
             ship_id: Some("4294967295".to_owned()),
             account_id: Some("1001".to_owned()),
             team_id: Some(1),
@@ -409,6 +410,138 @@ fn serde_uses_camel_case_field_names_and_variant_names() {
     ] {
         assert_eq!(serde_json::to_value(relation).expect("relation"), expected);
     }
+}
+
+#[test]
+fn mk_clans_match_live_and_settled_records_and_skip_bots() {
+    let mut stream = msgpack_stream(&[
+        mk_human(1001, "Self", Some(100), 0, true),
+        mk_bot(-1, "Bot", Some(101), 1),
+    ]);
+    let update = |id| {
+        msgpack_array(&[
+            msgpack_pair(0, msgpack_int(id)),
+            msgpack_pair(6, msgpack_uint(0xcc9966)),
+            msgpack_pair(7, msgpack_uint(321)),
+            msgpack_pair(8, msgpack_bin(b"T-M")),
+        ])
+    };
+    stream.extend(msgpack_stream(&[update(1001), update(-1)]));
+    let live = parse_bytes(&stream, Client::Lesta).unwrap();
+    let tag = player(&live, "Self").clan.as_ref().unwrap();
+    assert_eq!(tag.tag, "T-M");
+    assert_eq!(tag.id.as_deref(), Some("321"));
+    assert_eq!(tag.color, Some(0xcc9966));
+    assert!(player(&live, "Bot").clan.is_none());
+
+    let public = json_bytes(&json!({"playersPublicInfo":{
+        "1001": [1001, "Self", 321, "T-M", 0xcc9966, 0, 0, 100],
+        "1002": [1002, "Other", 0, "", 0, 0, 1, 101]
+    }}));
+    let data = lesta_replay(b"", &[&lesta_meta("Self"), &public], 2, None);
+    let settled = parse_bytes(&data, Client::Lesta).unwrap();
+    assert_eq!(player(&settled, "Self").clan.as_ref(), Some(tag));
+    assert!(player(&settled, "Other").clan.is_none());
+    let value = serde_json::to_value(&settled).unwrap();
+    assert_eq!(value["players"][0]["name"], "Self");
+    assert_eq!(value["players"][0]["clan"]["tag"], "T-M");
+}
+
+// Minimal onArenaStateReceived packet. Two records share a memoized clan
+// pair, and use the distinct vehicle/name key pairs seen in 15.8 and 15.10.
+fn arena_packet() -> Vec<u8> {
+    let state = b"\x80\x02](](K\x04J\x66\x99\xcc\x00\x86K\x05M\x41\x01\x86K\x06X\x03\0\0\0T-M\x86q\x01K\x0bK\x07\x86K\x0cK\x01\x86K\x19U\x04Self\x86e](h\x01K\x0cK\x08\x86K\x1aU\x04Ally\x86ee.";
+    let mut args = vec![0; 9];
+    args.extend_from_slice(b"\x04\x80\x02].");
+    args.push(0xff);
+    args.extend_from_slice(&(state.len() as u32).to_le_bytes()[..3]);
+    args.extend_from_slice(state);
+    let mut packet = Vec::new();
+    packet.extend_from_slice(&(12 + args.len() as u32).to_le_bytes());
+    packet.extend_from_slice(&8u32.to_le_bytes());
+    packet.extend_from_slice(&[0; 12]);
+    packet.extend_from_slice(&(args.len() as u32).to_le_bytes());
+    packet.extend(args);
+    packet
+}
+
+#[test]
+fn wows_live_sources_join_by_vehicle_and_name_and_tolerate_partial_writes() {
+    let directory = TempDirectory::new("live-clans");
+    fs::create_dir_all(&directory.path).unwrap();
+    let json = directory.path.join("tempArenaInfo.json");
+    let replay = directory.path.join("temp.wowsreplay");
+    fs::write(
+        &json,
+        br#"{"vehicles":[{"name":"Ally","id":8},{"name":"Self","id":7},{"name":"Other","id":9}]}"#,
+    )
+    .unwrap();
+    let initial = parse_file(&json, Client::Wargaming).unwrap();
+    assert!(initial.players.iter().all(|p| p.clan.is_none()));
+    assert!(matches!(
+        parse_file(&replay, Client::Wargaming),
+        Err(ReplayError::Io(_))
+    ));
+    let packet = arena_packet();
+    let mut unsupported = packet.clone();
+    *unsupported.last_mut().unwrap() = 0xff;
+    fs::write(&replay, unsupported).unwrap();
+    assert_eq!(parse_file(&json, Client::Wargaming).unwrap(), initial);
+    fs::write(&replay, &packet[..packet.len() - 1]).unwrap();
+    assert_eq!(parse_file(&replay, Client::Wargaming).unwrap(), initial);
+    // Raw packets may start with 0x7b, which also opens JSON objects.
+    let mut stream = vec![0; 12 + 123];
+    stream[0] = 123;
+    stream.extend(packet);
+    fs::write(&replay, stream).unwrap();
+    let live = parse_file(&json, Client::Wargaming).unwrap();
+    assert_eq!(parse_file(&replay, Client::Wargaming).unwrap(), live);
+    for name in ["Self", "Ally"] {
+        let row = player(&live, name);
+        assert_eq!(row.clan.as_ref().unwrap().tag, "T-M");
+        assert_eq!(row.account_id, None);
+    }
+    assert!(player(&live, "Other").clan.is_none());
+    fs::write(
+        &json,
+        br#"{"vehicles":[{"name":"Self","id":8},{"name":"Ally","id":7}]}"#,
+    )
+    .unwrap();
+    let stale = parse_file(&json, Client::Wargaming).unwrap();
+    assert!(stale.players.iter().all(|p| p.clan.is_none()));
+}
+
+#[test]
+fn wows_encrypted_body_enriches_header_and_corruption_keeps_the_roster() {
+    use blowfish::cipher::{BlockEncrypt, KeyInit};
+    let meta = br#"{"vehicles":[{"name":"Self","id":7}]}"#;
+    let mut data = wargaming_binary(meta, None, 3);
+    data.extend_from_slice(&[0; 16]); // two empty blocks and two lengths
+    let initial = parse_bytes(&data, Client::Wargaming).unwrap();
+    let mut body = zlib_compress(&arena_packet());
+    body.resize(body.len().next_multiple_of(8), 0);
+    let cipher: blowfish::Blowfish = blowfish::Blowfish::new_from_slice(
+        b"\x29\xb7\xc9\x09\x38\x3f\x84\x88\xfa\x98\xec\x4e\x13\x19\x79\xfb",
+    )
+    .unwrap();
+    let mut previous = [0; 8];
+    for block in body.as_chunks_mut::<8>().0 {
+        for (byte, prev) in block.iter_mut().zip(&mut previous) {
+            let plain = *byte;
+            *byte ^= *prev;
+            *prev = plain;
+        }
+        cipher.encrypt_block(block.into());
+    }
+    let offset = data.len();
+    data.extend(body);
+    let parsed = parse_bytes(&data, Client::Wargaming).unwrap();
+    assert_eq!(parsed.players.len(), 1);
+    let clan = parsed.players[0].clan.as_ref().unwrap();
+    assert_eq!(clan.id.as_deref(), Some("321"));
+    assert_eq!(clan.color, Some(0xcc9966));
+    data[offset] ^= 0xff;
+    assert_eq!(parse_bytes(&data, Client::Wargaming).unwrap(), initial);
 }
 
 #[test]

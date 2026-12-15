@@ -15,7 +15,11 @@ const PRIMARY_FALLBACKS: Readonly<Record<Locale, readonly string[]>> = {
   en: ['en'],
   ja: ['ja', 'en'],
   de: ['de', 'en'],
-  es: ['es', 'en'],
+  // Spanish clients always use the English ship names. The Spanish catalog
+  // field is intentionally ignored even when it is present. Russian uses its
+  // own names and falls back to English only when they are missing.
+  es: ['en'],
+  ru: ['ru', 'en'],
 };
 
 function cleanName(value: unknown): string | null {

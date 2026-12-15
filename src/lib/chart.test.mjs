@@ -191,6 +191,18 @@ test('localized bar labels never change grouping or ordering', () => {
     chart.barPlot(rows, 'account', 'tier', 'ja').groups[0].label,
     'Tier X',
   );
+  assert.deepEqual(
+    chart
+      .barPlot(rows, 'account', 'classTier', 'ru', 'en')
+      .groups.map((group) => group.label),
+    ['Эсминец VIII', 'Крейсер IX', 'Линкор X'],
+    'class terms follow the game language',
+  );
+  assert.equal(
+    chart.barPlot(rows, 'account', 'tier', 'ru', 'en').groups[0].label,
+    'Tier X',
+    'tier wording stays in the interface language',
+  );
 });
 
 test('distribution domain pads by 30 percent and clamps to percentages', () => {

@@ -1,0 +1,361 @@
+/*
+ * Shared Windows 8 Modern (Metro) controls.
+ *
+ * Component files keep layout and content-specific rules; hit sizes, neutral
+ * and accent blocks, selection states, checkboxes and focus rings live here so
+ * that every dialog and toolbar behaves the same in both themes.
+ */
+
+.metro-button,
+.metro-choice,
+.metro-icon-button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 0;
+  background: var(--metro-block-bg);
+  color: var(--metro-block-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.25;
+  letter-spacing: 0;
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.metro-button.metro-compact,
+.metro-choice.metro-compact,
+.metro-icon-button.metro-compact {
+  min-height: 28px;
+  padding: 4px 12px;
+  font-size: 12px;
+}
+
+.metro-icon-button {
+  width: 34px;
+  padding: 0;
+}
+
+.metro-icon-button.metro-compact {
+  width: 28px;
+  padding: 0;
+}
+
+.metro-button:hover:not(:disabled),
+.metro-choice:hover:not(:disabled),
+.metro-icon-button:hover:not(:disabled) {
+  background: var(--metro-block-hover);
+  color: var(--metro-block-text);
+}
+
+.metro-button:active:not(:disabled),
+.metro-choice:active:not(:disabled),
+.metro-icon-button:active:not(:disabled) {
+  background: var(--metro-block-pressed);
+}
+
+.metro-danger {
+  background: var(--metro-block-bg);
+  color: var(--danger-text);
+}
+
+.metro-danger:hover:not(:disabled) {
+  background: var(--metro-block-hover);
+  color: var(--danger-text);
+}
+
+.metro-danger:active:not(:disabled) {
+  background: var(--metro-block-pressed);
+  color: var(--danger-text);
+}
+
+.metro-primary,
+.metro-choice[aria-pressed='true'],
+.metro-choice[aria-selected='true'],
+.metro-choice[aria-checked='true'],
+.metro-choice.chosen,
+.metro-choice.active {
+  background: var(--metro-accent);
+  color: var(--metro-on-accent);
+}
+
+.metro-primary:hover:not(:disabled),
+.metro-choice[aria-pressed='true']:hover:not(:disabled),
+.metro-choice[aria-selected='true']:hover:not(:disabled),
+.metro-choice[aria-checked='true']:hover:not(:disabled),
+.metro-choice.chosen:hover:not(:disabled),
+.metro-choice.active:hover:not(:disabled) {
+  background: var(--metro-accent-hover);
+  color: var(--metro-on-accent);
+}
+
+.metro-primary:active:not(:disabled),
+.metro-choice[aria-pressed='true']:active:not(:disabled),
+.metro-choice[aria-selected='true']:active:not(:disabled),
+.metro-choice[aria-checked='true']:active:not(:disabled),
+.metro-choice.chosen:active:not(:disabled),
+.metro-choice.active:active:not(:disabled) {
+  background: var(--metro-accent-pressed);
+  color: var(--metro-on-accent);
+}
+
+.metro-button:disabled,
+.metro-choice:disabled,
+.metro-icon-button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.metro-button:focus-visible,
+.metro-choice:focus-visible,
+.metro-icon-button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* Automatic focus and pointer selection should show the block alone.
+   Keep focus outlines for keyboard navigation and contrast preferences. */
+@media (forced-colors: none) and (prefers-contrast: no-preference) {
+  :root:not([data-keyboard-nav]) :is(.metro-choice, .metro-button, .metro-icon-button, .metro-circle-back):focus-visible {
+    outline: none;
+  }
+}
+
+.metro-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.metro-dialog-actions > .metro-button {
+  min-width: 88px;
+}
+
+.metro-select {
+  min-width: 0;
+  height: 34px;
+  max-width: 100%;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 0;
+  background: var(--metro-accent);
+  color: var(--metro-on-accent);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.metro-select.metro-compact {
+  height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.metro-select:hover:not(:disabled) {
+  background: var(--metro-accent-hover);
+  color: var(--metro-on-accent);
+}
+
+.metro-select:active:not(:disabled) {
+  background: var(--metro-accent-pressed);
+  color: var(--metro-on-accent);
+}
+
+.metro-select:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.metro-select:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.metro-input {
+  width: 100%;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--control-border);
+  border-radius: 0;
+  background: var(--control-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.25;
+}
+
+.metro-input:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+
+.metro-input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.metro-input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.metro-checkbox {
+  appearance: none;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--control-border);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--metro-on-accent);
+  cursor: pointer;
+}
+
+.metro-checkbox:hover:not(:disabled):not(:checked):not(:indeterminate) {
+  border-color: var(--text-muted);
+  background: var(--surface-hover);
+}
+
+.metro-checkbox:checked,
+.metro-checkbox:indeterminate {
+  border-color: var(--metro-accent);
+  background: var(--metro-accent);
+}
+
+.metro-checkbox:checked:hover:not(:disabled),
+.metro-checkbox:indeterminate:hover:not(:disabled) {
+  border-color: var(--metro-accent-hover);
+  background: var(--metro-accent-hover);
+}
+
+.metro-checkbox:checked::after {
+  content: '';
+  width: 9px;
+  height: 5px;
+  border-left: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-1px) rotate(-45deg);
+}
+
+.metro-checkbox:indeterminate::after {
+  content: '';
+  width: 9px;
+  height: 2px;
+  background: currentColor;
+}
+
+.metro-checkbox:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.metro-checkbox:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.metro-panel {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.metro-dialog {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: none;
+}
+
+.metro-overlay {
+  position: absolute;
+  inset: 0;
+  background: var(--overlay);
+}
+
+.metro-dialog-title {
+  margin: 0;
+  color: var(--text);
+  font-family: 'Segoe UI Light', 'Microsoft YaHei Light', 'Microsoft YaHei', sans-serif;
+  font-size: 24px;
+  font-weight: 300;
+  letter-spacing: 0.04em;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.metro-group-title {
+  margin: 0;
+  color: var(--metro-accent);
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.metro-body {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.metro-help {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.metro-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.metro-circle-back {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.metro-circle-back:hover {
+  border-color: var(--text);
+  background: var(--surface-hover);
+}
+
+.metro-circle-back:active {
+  background: var(--surface-active);
+}
+
+.metro-circle-back:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 3px;
+}

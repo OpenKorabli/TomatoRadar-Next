@@ -45,6 +45,33 @@ fn open_dispatches_by_extension_and_selected_client() {
 }
 
 #[test]
+fn monitoring_a_game_install_uses_its_replay_tree() {
+    let root = TempDirectory::new("installed-replays");
+    let replays = root.path().join("replays").join("versions").join("15.4");
+    fs::create_dir_all(&replays).unwrap();
+    fs::write(root.path().join("WorldOfWarships.exe"), []).unwrap();
+    fs::write(
+        root.path().join("tempArenaInfo.json"),
+        arena_json("14.12.2026 09:00:00"),
+    )
+    .unwrap();
+    assert!(
+        poll_live_once_detected(root.path(), Client::Lesta, None, false)
+            .unwrap()
+            .is_none()
+    );
+    fs::write(
+        replays.join("tempArenaInfo.json"),
+        arena_json("14.12.2026 09:02:00"),
+    )
+    .unwrap();
+    let live = poll_live_once_detected(root.path(), Client::Lesta, None, false)
+        .unwrap()
+        .unwrap();
+    assert_eq!(live.roster.client, Client::Wargaming);
+}
+
+#[test]
 fn poll_finds_nested_wg_arena_and_suppresses_duplicates() {
     let directory = TempDirectory::new("poll-wg");
     let nested = directory

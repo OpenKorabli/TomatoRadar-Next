@@ -732,10 +732,15 @@ mod tests {
         )
         .expect("legacy download");
         let migrated = priorities(&config);
-        assert_eq!(
-            migrated.overrides.get("zh-CN"),
-            Some(&vec![Mirror::Gitee, Mirror::Gitlab, Mirror::Github])
+        let mut expected = vec![Mirror::Gitee];
+        expected.extend(
+            migrated
+                .default_order
+                .iter()
+                .copied()
+                .filter(|mirror| *mirror != Mirror::Gitee),
         );
+        assert_eq!(migrated.overrides.get("zh-CN"), Some(&expected));
 
         set_priority(&config, Some("zh-CN"), None).expect("follow global");
         let followed = priorities(&config);

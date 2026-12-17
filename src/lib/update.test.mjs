@@ -125,10 +125,10 @@ test('only an explicit region choice counts as selected', () => {
   assert.equal(preferences.normalizeRegionSelectedPreference('true'), false);
 });
 
-test('the game ship name preference is off unless explicitly enabled', () => {
+test('the game ship name preference defaults on unless explicitly disabled', () => {
   assert.equal(
     preferences.normalizePreferGameShipNamesPreference(undefined),
-    false,
+    true,
   );
   assert.equal(
     preferences.normalizePreferGameShipNamesPreference(true),
@@ -139,8 +139,8 @@ test('the game ship name preference is off unless explicitly enabled', () => {
     false,
   );
   assert.equal(
-    preferences.normalizePreferGameShipNamesPreference('true'),
-    false,
+    preferences.normalizePreferGameShipNamesPreference('false'),
+    true,
   );
-  assert.equal(preferences.normalizePreferGameShipNamesPreference(1), false);
+  assert.equal(preferences.normalizePreferGameShipNamesPreference(1), true);
 });

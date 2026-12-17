@@ -73,11 +73,12 @@ export function normalizeRegionSelectedPreference(value: unknown): boolean {
 /**
  * Normalizes the game-MO ship-name preference.
  *
- * The default is off so catalog names stay stable until the user opts in.
- * Only an explicit boolean `true` enables it.
+ * The default is on so real MO ship names (imported, local, or downloaded)
+ * take priority over the ship catalog. Only an explicit boolean `false`
+ * disables it.
  */
 export function normalizePreferGameShipNamesPreference(value: unknown): boolean {
-  return value === true;
+  return value !== false;
 }
 
 /**
@@ -114,4 +115,37 @@ export function normalizeCloseBehaviorPreference(
   value: unknown,
 ): CloseBehavior {
   return value === 'tray' || value === 'exit' ? value : 'ask';
+}
+
+export const STATS_RETRY_MIN = 0;
+export const STATS_RETRY_MAX = 10;
+export const DEFAULT_STATS_RETRY_COUNT = 2;
+
+/** Returns a retry count in `0..=10`, or `fallback` for anything else. */
+export function normalizeStatsRetryCount(
+  value: unknown,
+  fallback = DEFAULT_STATS_RETRY_COUNT,
+): number {
+  if (typeof value === 'number' && Number.isInteger(value)) {
+    return value >= STATS_RETRY_MIN && value <= STATS_RETRY_MAX
+      ? value
+      : fallback;
+  }
+  if (typeof value === 'string' && /^\d{1,2}$/.test(value.trim())) {
+    const parsed = Number.parseInt(value.trim(), 10);
+    return parsed >= STATS_RETRY_MIN && parsed <= STATS_RETRY_MAX
+      ? parsed
+      : fallback;
+  }
+  return fallback;
+}
+
+/** Whether a candidate can be persisted as the automatic stats retry count. */
+export function isValidStatsRetryCount(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= STATS_RETRY_MIN &&
+    value <= STATS_RETRY_MAX
+  );
 }

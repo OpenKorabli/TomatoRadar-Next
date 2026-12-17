@@ -4432,7 +4432,7 @@ dependencies = [
 
 [[package]]
 name = "tomato-game-l10n"
-version = "26.0.0"
+version = "26.0.1"
 dependencies = [
  "flate2",
  "serde",
@@ -4442,7 +4442,7 @@ dependencies = [
 
 [[package]]
 name = "tomato-radar"
-version = "26.0.0"
+version = "26.0.1"
 dependencies = [
  "flate2",
  "gamecenter-locate",
@@ -4468,7 +4468,7 @@ dependencies = [
 
 [[package]]
 name = "tomato-replay"
-version = "26.0.0"
+version = "26.0.1"
 dependencies = [
  "blowfish",
  "flate2",
@@ -4478,7 +4478,7 @@ dependencies = [
 
 [[package]]
 name = "tomato-stats"
-version = "26.0.0"
+version = "26.0.1"
 dependencies = [
  "percent-encoding",
  "reqwest 0.12.28",

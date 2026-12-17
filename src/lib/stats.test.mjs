@@ -188,7 +188,7 @@ test('ship sorting uses class, tier and missing ships stay visible', () => {
   );
   assert.deepEqual(
     sorted.map((entry) => entry.player.name),
-    ['Destroyer', 'Battleship', 'Unknown'],
+    ['Battleship', 'Destroyer', 'Unknown'],
   );
   const reversed = stats.sortRows(
     rows,
@@ -455,6 +455,48 @@ test('default sorting keeps humans stable before AI without mutating input', () 
       'AI Two',
     ],
   );
+});
+
+test('default sorting follows in-game ship class order and descending tier within humans and AI', () => {
+  const names = (rows) => rows.map((entry) => entry.player.name);
+  const roster = [
+    row({ name: 'UnknownShip', index: 0, ship: null }),
+    row({ name: 'Aux9', index: 1, ship: ship('Aux', '辅助舰', 9) }),
+    row({ name: 'BotCV', index: 2, bot: true, ship: ship('CV', '航空母舰', 10) }),
+    row({ name: 'Sub8', index: 3, ship: ship('SS', '潜艇', 8) }),
+    row({ name: 'DD9', index: 4, ship: ship('DD9', '驱逐舰', 9) }),
+    row({ name: 'CA10b', index: 5, ship: ship('CA10b', '巡洋舰', 10) }),
+    row({ name: 'BB9', index: 6, ship: ship('BB9', '战列舰', 9) }),
+    row({ name: 'BotBB', index: 7, bot: true, ship: ship('BB', '战列舰', 10) }),
+    row({ name: 'CA10a', index: 8, ship: ship('CA10a', '巡洋舰', 10) }),
+    row({ name: 'BB10', index: 9, ship: ship('BB10', '战列舰', 10) }),
+    row({ name: 'DD10', index: 10, ship: ship('DD10', '驱逐舰', 10) }),
+    row({ name: 'CV10', index: 11, ship: ship('CV10', '航空母舰', 10) }),
+    row({ name: 'UnknownClass', index: 12, ship: ship('Weird', 'Custom', 11) }),
+  ];
+  const snapshot = names(roster);
+
+  const sorted = stats.sortRows(
+    roster,
+    { key: 'default', direction: 'desc' },
+    'account',
+  );
+  assert.deepEqual(names(sorted), [
+    'CV10',
+    'BB10',
+    'BB9',
+    'CA10b',
+    'CA10a',
+    'DD10',
+    'DD9',
+    'Sub8',
+    'Aux9',
+    'UnknownClass',
+    'UnknownShip',
+    'BotCV',
+    'BotBB',
+  ]);
+  assert.deepEqual(names(roster), snapshot, 'input order stays untouched');
 });
 
 test('explicit sorts keep their own ordering after the default AI rule', () => {

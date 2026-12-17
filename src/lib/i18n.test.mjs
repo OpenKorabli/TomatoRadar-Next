@@ -512,34 +512,39 @@ test('known maps, modes, regions and classes are translated but unknown ids stay
 });
 
 test('class ranking, grouping and sorting stay independent of display language', () => {
-  assert.equal(stats.classRank('驱逐舰'), 0);
-  assert.equal(stats.classRank('Destroyer'), 0);
-  assert.equal(stats.classRank('Zerstörer'), 0);
-  assert.equal(stats.classRank('巡洋舰'), 1);
-  assert.equal(stats.classRank('战列舰'), 2);
+  assert.equal(stats.classRank('航空母舰'), 0);
+  assert.equal(stats.classRank('Aircraft Carrier'), 0);
+  assert.equal(stats.classRank('Flugzeugträger'), 0);
+  assert.equal(stats.classRank('战列舰'), 1);
+  assert.equal(stats.classRank('巡洋舰'), 2);
+  assert.equal(stats.classRank('驱逐舰'), 3);
+  assert.equal(stats.classRank('Destroyer'), 3);
+  assert.equal(stats.classRank('Zerstörer'), 3);
+  assert.equal(stats.classRank('潜艇'), 4);
+  assert.equal(stats.classRank('辅助舰'), 5);
   assert.equal(stats.classRank('unknown'), 6);
   assert.equal(stats.classRank(null), 7);
 
   const rows = [
-    row('Battleship', '战列舰', 10),
     row('Destroyer', '驱逐舰', 8),
+    row('Battleship', '战列舰', 10),
     row('Unknown', null),
   ];
   const sorted = stats.sortRows(rows, { key: 'ship', direction: 'asc' }, 'account');
   assert.deepEqual(
     sorted.map((entry) => entry.player.name),
-    ['Destroyer', 'Battleship', 'Unknown'],
+    ['Battleship', 'Destroyer', 'Unknown'],
   );
   const englishClasses = [
-    row('Battleship', 'Battleship', 10),
     row('Destroyer', 'Destroyer', 8),
+    row('Battleship', 'Battleship', 10),
     row('Unknown', null),
   ];
   assert.deepEqual(
     stats
       .sortRows(englishClasses, { key: 'ship', direction: 'asc' }, 'account')
       .map((entry) => entry.player.name),
-    ['Destroyer', 'Battleship', 'Unknown'],
+    ['Battleship', 'Destroyer', 'Unknown'],
   );
 });
 

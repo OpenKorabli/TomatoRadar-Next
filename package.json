@@ -1,7 +1,7 @@
 {
   "name": "tomato-radar",
   "private": true,
-  "version": "26.0.0",
+  "version": "26.0.1",
   "type": "module",
   "description": "番茄雷达 Tomato Radar desktop app",
   "scripts": {

@@ -11,7 +11,7 @@ use tomato_stats::{Region, Stats};
 
 use crate::catalog::{self, CatalogInfo};
 use crate::detection::{self, GameDirectoryInspection};
-use crate::feedback::{self, FeedbackSite};
+use crate::feedback::{self, AboutLink, FeedbackSite};
 use crate::game_text::{GameTextRequest, GameTextResponse};
 use crate::game_text_download::{
     self, BatchDownloadResult, CommunityMirror, CommunityTransport, DownloadOutcome, UpdateSummary,
@@ -298,6 +298,12 @@ pub fn sync_tray(state: State<'_, AppState>, locale: String, monitoring_active: 
 #[tauri::command(rename_all = "camelCase")]
 pub async fn open_feedback_link(site: FeedbackSite) -> Result<(), String> {
     feedback::open_feedback(site).await
+}
+
+/// Opens one fixed project or origin link in the default browser.
+#[tauri::command(rename_all = "camelCase")]
+pub async fn open_about_link(link: AboutLink) -> Result<(), String> {
+    feedback::open_about_link(link).await
 }
 
 /// Returns the active localized ship catalog for a client.

@@ -332,10 +332,10 @@ export function statusNote(
 }
 
 const CLASS_ORDER: readonly ShipClassKey[] = [
-  'destroyer',
-  'cruiser',
-  'battleship',
   'carrier',
+  'battleship',
+  'cruiser',
+  'destroyer',
   'submarine',
   'auxiliary',
 ];
@@ -445,8 +445,10 @@ export interface SortText {
  * Sorts a team without ever hiding rows.
  *
  * Missing metric values always stay after known values, in both directions.
- * The default order keeps the roster's humans first and AI players last,
- * preserving the original order inside both groups. Every metric sort is
+ * The default order keeps human players before AI players, then sorts within
+ * each group like the in-game team roster (carrier, battleship, cruiser,
+ * destroyer, submarine, auxiliary, unknown), higher tiers before lower tiers,
+ * and original roster index as a stable tie-break. Every metric sort is
  * stable via a player-name tie-break.
  */
 export function sortRows(
@@ -460,10 +462,21 @@ export function sortRows(
   const playerName = (row: Row): string =>
     text?.playerName?.(row.player.name, row) ?? row.player.name;
   if (state.key === 'default') {
-    return [
-      ...result.filter((row) => !row.bot),
-      ...result.filter((row) => row.bot),
-    ];
+    return result.sort((left, right) => {
+      if (left.bot !== right.bot) {
+        return left.bot ? 1 : -1;
+      }
+      const classDiff =
+        classRank(left.ship?.class) - classRank(right.ship?.class);
+      if (classDiff !== 0) {
+        return classDiff;
+      }
+      const tierDiff = (right.ship?.tier ?? -1) - (left.ship?.tier ?? -1);
+      if (tierDiff !== 0) {
+        return tierDiff;
+      }
+      return left.index - right.index;
+    });
   }
   const direction = state.direction === 'asc' ? 1 : -1;
   if (state.key === 'player') {
@@ -479,8 +492,10 @@ export function sortRows(
         }
         return left.ship ? -1 : 1;
       }
-      if (left.ship.class !== right.ship.class) {
-        return direction * (classRank(left.ship.class) - classRank(right.ship.class));
+      const leftRank = classRank(left.ship.class);
+      const rightRank = classRank(right.ship.class);
+      if (leftRank !== rightRank) {
+        return direction * (leftRank - rightRank);
       }
       if (left.ship.tier !== right.ship.tier) {
         return direction * (left.ship.tier - right.ship.tier);

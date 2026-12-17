@@ -285,3 +285,212 @@ test('disabled scheduler is opt-in and generation-safe', async () => {
   assert.equal(oldDone, 0, 'a reset ignores the old generation result');
   assert.equal(calls, 2);
 });
+
+function fakeTimers() {
+  let nextId = 1;
+  const scheduled = [];
+  return {
+    scheduled,
+    scheduleTimer(callback, delayMs) {
+      const id = nextId;
+      nextId += 1;
+      scheduled.push({ id, callback, delayMs, cleared: false });
+      return id;
+    },
+    clearTimer(handle) {
+      const entry = scheduled.find((item) => item.id === handle);
+      if (entry) {
+        entry.cleared = true;
+      }
+    },
+    async runNext() {
+      const next = scheduled.find((item) => !item.cleared && !item.ran);
+      if (!next) {
+        return false;
+      }
+      next.ran = true;
+      next.callback();
+      await flush();
+      return true;
+    },
+  };
+}
+
+test('automatic retries recover before limit and report errors after exhaustion', async () => {
+  const timers = fakeTimers();
+  const events = [];
+  let transientCalls = 0;
+  let alwaysFailCalls = 0;
+  const scheduler = new StatsScheduler({
+    maxRetries: 2,
+    retryDelayMs: (attempt) => attempt * 100,
+    scheduleTimer: timers.scheduleTimer,
+    clearTimer: timers.clearTimer,
+    onLoading: (key) => events.push(`loading:${key}`),
+    onDone: (key, value) => events.push(`done:${key}:${value}`),
+    onError: (key, error) => events.push(`error:${key}:${error.message}`),
+  });
+  scheduler.setEnabled(true);
+
+  const tasks = [
+    {
+      key: 'recover',
+      run: async () => {
+        transientCalls += 1;
+        if (transientCalls < 3) {
+          throw new Error('timeout');
+        }
+        return 'ok';
+      },
+    },
+    {
+      key: 'fail',
+      run: async () => {
+        alwaysFailCalls += 1;
+        throw new Error('still failing');
+      },
+    },
+  ];
+
+  scheduler.update(tasks);
+  await flush();
+
+  assert.equal(transientCalls, 1);
+  assert.equal(alwaysFailCalls, 1);
+  assert.deepEqual(
+    events,
+    ['loading:recover', 'loading:fail'],
+    'no onError emitted while retries remain',
+  );
+  assert.deepEqual(
+    timers.scheduled.map((entry) => entry.delayMs),
+    [100, 100],
+  );
+
+  await timers.runNext();
+  await timers.runNext();
+  assert.equal(transientCalls, 2);
+  assert.equal(alwaysFailCalls, 2);
+  assert.ok(!events.some((entry) => entry.startsWith('error:')));
+
+  await timers.runNext();
+  await timers.runNext();
+  assert.equal(transientCalls, 3);
+  assert.equal(alwaysFailCalls, 3);
+  assert.ok(events.includes('done:recover:ok'));
+  assert.ok(events.includes('error:fail:still failing'));
+
+  // Manual retry resets retry budget cleanly.
+  scheduler.retry(tasks);
+  await flush();
+  assert.equal(alwaysFailCalls, 4);
+  await timers.runNext();
+  assert.equal(alwaysFailCalls, 5);
+});
+
+test('automatic retry respects 0 limit, non-retryable errors, concurrency, and cancellation', async () => {
+  const timers = fakeTimers();
+  let calls = 0;
+  let errors = 0;
+  let concurrentRuns = 0;
+  let maxConcurrentRuns = 0;
+
+  const scheduler = new StatsScheduler({
+    maxConcurrent: 1,
+    maxRetries: 3,
+    retryDelayMs: () => 50,
+    shouldRetry: (error) => error.message !== 'player-not-found',
+    scheduleTimer: timers.scheduleTimer,
+    clearTimer: timers.clearTimer,
+    onLoading() {},
+    onDone() {},
+    onError() {
+      errors += 1;
+    },
+  });
+  scheduler.setEnabled(true);
+
+  const gate = deferred();
+  scheduler.update([
+    {
+      key: 'permanent',
+      run: async () => {
+        calls += 1;
+        throw new Error('player-not-found');
+      },
+    },
+    {
+      key: 'waiting-retry',
+      run: async () => {
+        concurrentRuns += 1;
+        maxConcurrentRuns = Math.max(maxConcurrentRuns, concurrentRuns);
+        try {
+          await gate.promise;
+          throw new Error('transient');
+        } finally {
+          concurrentRuns -= 1;
+        }
+      },
+    },
+  ]);
+  await flush();
+  assert.equal(calls, 1);
+  assert.equal(errors, 1, 'non-retryable error fails immediately without scheduling retry');
+  assert.equal(timers.scheduled.length, 0);
+
+  gate.resolve();
+  await flush();
+  assert.equal(maxConcurrentRuns, 1);
+  assert.equal(timers.scheduled.length, 1, 'retryWait timer scheduled');
+
+  // Other queued work can still run while a key is in retryWait.
+  let secondRan = 0;
+  scheduler.update([
+    {
+      key: 'other',
+      run: async () => {
+        secondRan += 1;
+        return 'done';
+      },
+    },
+  ]);
+  await flush();
+  assert.equal(secondRan, 1, 'retryWait does not occupy a concurrency slot');
+
+  // Retain drops pending retry timer cleanly.
+  scheduler.retain(new Set(['other']));
+  assert.equal(timers.scheduled[0].cleared, true);
+  assert.equal(await timers.runNext(), false);
+
+  // setMaxRetries(0) stops automatic retries for subsequent failures.
+  scheduler.setMaxRetries(0);
+  let zeroCalls = 0;
+  scheduler.update([
+    {
+      key: 'zero',
+      run: async () => {
+        zeroCalls += 1;
+        throw new Error('transient');
+      },
+    },
+  ]);
+  await flush();
+  assert.equal(zeroCalls, 1);
+  assert.equal(errors, 2);
+
+  // reset() and setEnabled(false) cancel pending timers.
+  scheduler.setMaxRetries(2);
+  scheduler.update([
+    {
+      key: 'cancel-reset',
+      run: async () => {
+        throw new Error('transient');
+      },
+    },
+  ]);
+  await flush();
+  const timerIndex = timers.scheduled.length - 1;
+  assert.equal(timers.scheduled[timerIndex].cleared, false);
+  scheduler.reset();
+  assert.equal(timers.scheduled[timerIndex].cleared, true);
+});

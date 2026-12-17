@@ -142,6 +142,7 @@ pub fn run() {
             commands::quit_app,
             commands::sync_tray,
             commands::open_feedback_link,
+            commands::open_about_link,
             commands::store_managed_updates,
             #[cfg(all(feature = "direct-updater", not(feature = "msix")))]
             update::check_update,

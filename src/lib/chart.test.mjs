@@ -114,25 +114,25 @@ test('grouped bars follow all four legacy orderings', () => {
   ];
 
   assert.deepEqual(names(chart.barPlot(rows, 'account', 'classTier').points), [
-    'D8',
-    'C9',
     'B10',
     'B9-high',
     'B9',
+    'C9',
+    'D8',
   ]);
   assert.deepEqual(names(chart.barPlot(rows, 'account', 'tierClass').points), [
     'B10',
-    'C9',
     'B9-high',
     'B9',
+    'C9',
     'D8',
   ]);
   assert.deepEqual(names(chart.barPlot(rows, 'account', 'class').points), [
-    'D8',
-    'C9',
     'B10',
     'B9-high',
     'B9',
+    'C9',
+    'D8',
   ]);
   assert.deepEqual(names(chart.barPlot(rows, 'account', 'tier').points), [
     'B10',
@@ -150,15 +150,15 @@ test('grouped bars follow all four legacy orderings', () => {
   );
   assert.deepEqual(
     groupPlot.groups.map((group) => group.label),
-    ['驱逐舰 VIII', '巡洋舰 IX', '战列舰 X', '战列舰 IX'],
+    ['战列舰 X', '战列舰 IX', '巡洋舰 IX', '驱逐舰 VIII'],
   );
   assert.deepEqual(
     groupPlot.groups.map((group) => [group.start, group.end]),
     [
       [0, 0],
-      [1, 1],
-      [2, 2],
-      [3, 4],
+      [1, 2],
+      [3, 3],
+      [4, 4],
     ],
   );
 });
@@ -171,17 +171,17 @@ test('localized bar labels never change grouping or ordering', () => {
   ];
   const english = chart.barPlot(rows, 'account', 'classTier', 'en');
   const german = chart.barPlot(rows, 'account', 'classTier', 'de');
-  assert.deepEqual(names(english.points), ['D8', 'C9', 'B10']);
-  assert.deepEqual(names(german.points), ['D8', 'C9', 'B10']);
+  assert.deepEqual(names(english.points), ['B10', 'C9', 'D8']);
+  assert.deepEqual(names(german.points), ['B10', 'C9', 'D8']);
   assert.deepEqual(english.groups.map((group) => group.label), [
-    'Destroyer VIII',
-    'Cruiser IX',
     'Battleship X',
+    'Cruiser IX',
+    'Destroyer VIII',
   ]);
   assert.deepEqual(german.groups.map((group) => group.label), [
-    'Zerstörer VIII',
-    'Kreuzer IX',
     'Schlachtschiff X',
+    'Kreuzer IX',
+    'Zerstörer VIII',
   ]);
   assert.deepEqual(
     english.groups.map((group) => group.key),
@@ -195,7 +195,7 @@ test('localized bar labels never change grouping or ordering', () => {
     chart
       .barPlot(rows, 'account', 'classTier', 'ru', 'en')
       .groups.map((group) => group.label),
-    ['Эсминец VIII', 'Крейсер IX', 'Линкор X'],
+    ['Линкор X', 'Крейсер IX', 'Эсминец VIII'],
     'class terms follow the game language',
   );
   assert.equal(

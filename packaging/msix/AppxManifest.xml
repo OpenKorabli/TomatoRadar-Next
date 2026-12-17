@@ -5,7 +5,7 @@
          IgnorableNamespaces="uap rescap">
   <Identity Name="OpenKorabli.TomatoRadar"
             Publisher="CN=D557B296-495E-422E-807F-9C9C999A706B"
-            Version="26.0.0.0"
+            Version="26.0.1.0"
             ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>ms-resource:DisplayName</DisplayName>

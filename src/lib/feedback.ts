@@ -19,6 +19,16 @@ export const FEEDBACK_URLS: Readonly<Record<FeedbackSite, string>> = {
   qq: 'https://qm.qq.com/q/c8HD2Aw1Wg',
 };
 
+/** The two fixed project/origin links shown on the About page. */
+export type AboutLink = 'repo' | 'aperadar';
+
+export const ABOUT_LINKS: readonly AboutLink[] = ['repo', 'aperadar'];
+
+export const ABOUT_LINK_URLS: Readonly<Record<AboutLink, string>> = {
+  repo: 'https://github.com/OpenKorabli/TomatoRadar-Next',
+  aperadar: 'https://lxdev.org/aperadar/',
+};
+
 /**
  * Opens one fixed feedback destination in the default browser.
  *
@@ -30,4 +40,16 @@ export function openFeedback(site: FeedbackSite): Promise<void> {
     return Promise.reject(new Error('invalid feedback site'));
   }
   return invoke<void>('open_feedback_link', { site });
+}
+
+/**
+ * Opens one fixed project/origin link in the default browser.
+ *
+ * Rejects anything outside the fixed link names before any IPC call.
+ */
+export function openAboutLink(link: AboutLink): Promise<void> {
+  if (!ABOUT_LINKS.includes(link)) {
+    return Promise.reject(new Error('invalid about link'));
+  }
+  return invoke<void>('open_about_link', { link });
 }

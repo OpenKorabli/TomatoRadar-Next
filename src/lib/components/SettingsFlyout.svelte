@@ -15,7 +15,12 @@
     regionLabel,
   } from '../format';
   import { localizeError } from '../errors';
-  import { isValidStableBattles } from '../preferences';
+  import {
+    isValidStableBattles,
+    isValidStatsRetryCount,
+    STATS_RETRY_MAX,
+    STATS_RETRY_MIN,
+  } from '../preferences';
   import {
     LANGUAGE_ENDONYMS,
     LOCALES,
@@ -51,6 +56,7 @@
     onToggleMonitor,
     onRequestNetwork,
     onDisableNetwork,
+    onStatsRetryCount,
     onToggleCatalogUpdates,
     onUpdateCatalog,
     onToggleFade,
@@ -83,6 +89,7 @@
     onToggleMonitor: () => void;
     onRequestNetwork: () => void;
     onDisableNetwork: () => void;
+    onStatsRetryCount: (value: number) => void;
     onToggleCatalogUpdates: () => void;
     onUpdateCatalog: (client: Client) => void;
     onToggleFade: () => void;
@@ -98,9 +105,12 @@
   let backButton: HTMLButtonElement | undefined = $state();
   let accountInput: HTMLInputElement | undefined = $state();
   let shipInput: HTMLInputElement | undefined = $state();
+  let retryInput: HTMLInputElement | undefined = $state();
   let accountText = $state('');
   let shipText = $state('');
+  let retryText = $state('');
   let stableError = $state(false);
+  let retryError = $state(false);
 
   $effect(() => {
     backButton?.focus();
@@ -110,6 +120,11 @@
     accountText = String(preferences.accountStableBattles);
     shipText = String(preferences.shipStableBattles);
     stableError = false;
+  });
+
+  $effect(() => {
+    retryText = String(preferences.statsRetryCount);
+    retryError = false;
   });
 
   function selectRegion(event: Event) {
@@ -165,6 +180,22 @@
     onStableBattles(kind, parsed);
   }
 
+  function commitStatsRetry() {
+    const parsed = /^\d+$/.test(retryText.trim())
+      ? Number(retryText.trim())
+      : Number.NaN;
+    if (!isValidStatsRetryCount(parsed)) {
+      retryError = true;
+      retryText = String(preferences.statsRetryCount);
+      if (retryInput) {
+        retryInput.value = retryText;
+      }
+      return;
+    }
+    retryError = false;
+    onStatsRetryCount(parsed);
+  }
+
   function onPanelKeydown(event: KeyboardEvent) {
     if (event.key !== 'Tab') {
       return;
@@ -172,7 +203,7 @@
     const focusable = Array.from(
       event.currentTarget instanceof HTMLElement
         ? event.currentTarget.querySelectorAll<HTMLElement>(
-            'button:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+            'button:not([disabled]), select:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
           )
         : [],
     ).filter((element) => element.offsetParent !== null || element === backButton);
@@ -297,6 +328,20 @@
           >
             {t(locale, 'settings.gameTextManage')}
           </button>
+        </div>
+        <div
+          class="line-setting"
+          data-testid="prefer-game-ship-names"
+        >
+          <span class="line-copy">
+            {t(locale, 'settings.preferGameShipNames')}
+            <small>{t(locale, 'settings.preferGameShipNamesHelp')}</small>
+          </span>
+          <Switch
+            checked={preferences.preferGameShipNames}
+            onToggle={onTogglePreferGameShipNames}
+            label={t(locale, 'settings.preferGameShipNamesLabel')}
+          />
         </div>
       </section>
 
@@ -441,6 +486,33 @@
           />
         </div>
         <p class="help metro-help">{t(locale, 'settings.networkHelp')}</p>
+        <div class="line-setting">
+          <label class="line-copy" for="settings-stats-retry">
+            {t(locale, 'settings.statsRetryCount')}
+            <small>{t(locale, 'settings.statsRetryHelp')}</small>
+          </label>
+          <input
+            id="settings-stats-retry"
+            type="number"
+            class="metro-input retry-input"
+            min={STATS_RETRY_MIN}
+            max={STATS_RETRY_MAX}
+            step="1"
+            inputmode="numeric"
+            value={retryText}
+            bind:this={retryInput}
+            disabled={!preferences.networkEnabled}
+            oninput={(event) =>
+              (retryText = (event.currentTarget as HTMLInputElement).value)}
+            onchange={commitStatsRetry}
+            data-testid="stats-retry-count"
+          />
+        </div>
+        {#if retryError}
+          <p class="warn" data-testid="stats-retry-error"
+            >{t(locale, 'settings.statsRetryRange')}</p
+          >
+        {/if}
       </section>
 
       <section class="group" data-testid="region-section">
@@ -602,20 +674,6 @@
             label={t(locale, 'settings.catalogAutoLabel')}
           />
         </div>
-        <div
-          class="line-setting"
-          data-testid="prefer-game-ship-names"
-        >
-          <span class="line-copy">
-            {t(locale, 'settings.preferGameShipNames')}
-          </span>
-          <Switch
-            checked={preferences.preferGameShipNames}
-            onToggle={onTogglePreferGameShipNames}
-            label={t(locale, 'settings.preferGameShipNamesLabel')}
-          />
-        </div>
-        <p class="help metro-help">{t(locale, 'settings.preferGameShipNamesHelp')}</p>
       </section>
     </div>
   </div>
@@ -834,6 +892,13 @@
 
   .stable-field input.metro-input {
     font-variant-numeric: tabular-nums;
+  }
+
+  .retry-input {
+    flex: none;
+    width: 76px;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
   }
 
   .catalog-row {

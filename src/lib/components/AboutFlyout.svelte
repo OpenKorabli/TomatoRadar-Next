@@ -7,7 +7,11 @@
     type UpdateView,
   } from '../update';
   import type { TransferProgress } from '../progress';
-  import type { FeedbackSite } from '../feedback';
+  import {
+    ABOUT_LINK_URLS,
+    type AboutLink,
+    type FeedbackSite,
+  } from '../feedback';
   import Icon from './Icon.svelte';
   import ProgressBar from './ProgressBar.svelte';
   import Switch from './Switch.svelte';
@@ -23,6 +27,7 @@
     onInstallUpdate,
     onToggleAutoCheck,
     onOpenFeedback,
+    onOpenAboutLink,
     onClose,
   }: {
     locale: Locale;
@@ -35,12 +40,29 @@
     onInstallUpdate: () => void;
     onToggleAutoCheck: () => void;
     onOpenFeedback: (site: FeedbackSite) => Promise<void>;
+    onOpenAboutLink: (link: AboutLink) => Promise<void>;
     onClose: () => void;
   } = $props();
 
   let backButton: HTMLButtonElement | undefined = $state();
   let feedbackBusy = $state<FeedbackSite | null>(null);
   let feedbackError = $state(false);
+  let sourceLinkBusy = $state<AboutLink | null>(null);
+  let sourceLinkError = $state(false);
+
+  const upstreamCreditParts = $derived.by(() => {
+    const text = t(locale, 'about.creditsUpstream');
+    const token = 'ApeRadar';
+    const index = text.indexOf(token);
+    if (index === -1) {
+      return { before: text, link: '', after: '' };
+    }
+    return {
+      before: text.slice(0, index),
+      link: token,
+      after: text.slice(index + token.length),
+    };
+  });
 
   const FEEDBACK_ITEMS: readonly {
     site: FeedbackSite;
@@ -95,6 +117,21 @@
       feedbackError = true;
     } finally {
       feedbackBusy = null;
+    }
+  }
+
+  async function openSourceLink(link: AboutLink) {
+    if (sourceLinkBusy !== null) {
+      return;
+    }
+    sourceLinkBusy = link;
+    sourceLinkError = false;
+    try {
+      await onOpenAboutLink(link);
+    } catch {
+      sourceLinkError = true;
+    } finally {
+      sourceLinkBusy = null;
     }
   }
 </script>
@@ -265,9 +302,38 @@
       <section class="group">
         <h4 class="metro-group-title">{t(locale, 'about.sources')}</h4>
         <p class="repo">{t(locale, 'about.repo')}</p>
-        <p class="repo-url">https://github.com/OpenKorabli/TomatoRadar-Next</p>
+        <p class="repo-url">
+          <button
+            class="metro-link"
+            type="button"
+            disabled={sourceLinkBusy !== null}
+            onclick={() => void openSourceLink('repo')}
+            aria-label={`${ABOUT_LINK_URLS.repo} — ${t(locale, 'about.feedbackOpenHint')}`}
+            title={t(locale, 'about.feedbackOpenHint')}
+            data-testid="about-repo-link"
+          >{ABOUT_LINK_URLS.repo}</button>
+        </p>
         <p class="credit license" data-testid="about-license">{t(locale, 'about.license')}</p>
-        <p class="credit">{t(locale, 'about.creditsUpstream')}</p>
+        <p class="credit">
+          {#if upstreamCreditParts.link}
+            {upstreamCreditParts.before}<button
+              class="metro-link"
+              type="button"
+              disabled={sourceLinkBusy !== null}
+              onclick={() => void openSourceLink('aperadar')}
+              aria-label={`ApeRadar — ${t(locale, 'about.feedbackOpenHint')}`}
+              title={`${ABOUT_LINK_URLS.aperadar} — ${t(locale, 'about.feedbackOpenHint')}`}
+              data-testid="about-aperadar-link"
+            >{upstreamCreditParts.link}</button>{upstreamCreditParts.after}
+          {:else}
+            {upstreamCreditParts.before}
+          {/if}
+        </p>
+        {#if sourceLinkError}
+          <p class="feedback-error" role="alert" data-testid="about-link-error">
+            {t(locale, 'about.feedbackError')}
+          </p>
+        {/if}
       </section>
     </div>
   </div>
@@ -372,9 +438,9 @@
 
   .repo-url {
     margin: 3px 0 0;
-    color: var(--info);
     font-family: 'Cascadia Mono', 'Consolas', monospace;
     font-size: 11.5px;
+    line-height: 1.5;
     overflow-wrap: anywhere;
     user-select: text;
   }

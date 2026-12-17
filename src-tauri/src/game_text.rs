@@ -238,6 +238,7 @@ impl GameTextCache {
         key: &str,
         state: &SourceState,
         local: Option<&Arc<LocalText>>,
+        include_bundled: bool,
     ) -> Option<(String, TextSourceKind)> {
         for action in &state.plan {
             match action {
@@ -276,6 +277,9 @@ impl GameTextCache {
                     }
                 }
                 SourceAction::Bundled => {
+                    if !include_bundled {
+                        continue;
+                    }
                     if let Some(text) = lookup_bundled(game_client, language, key) {
                         if !text.trim().is_empty() {
                             return Some((text.to_owned(), TextSourceKind::Bundled));
@@ -302,7 +306,10 @@ impl GameTextCache {
             .as_deref()
             .and_then(|root| self.local_for(client, root));
         let mut states: HashMap<GameLanguage, Arc<SourceState>> = HashMap::new();
-        let mut lookup = |target: GameLanguage, key: &str| -> Option<(String, TextSourceKind)> {
+        let mut lookup = |target: GameLanguage,
+                          key: &str,
+                          include_bundled: bool|
+         -> Option<(String, TextSourceKind)> {
             let state = states
                 .entry(target)
                 .or_insert_with(|| {
@@ -315,30 +322,33 @@ impl GameTextCache {
                     )
                 })
                 .clone();
-            self.lookup_in_state(client, target, key, &state, local.as_ref())
+            self.lookup_in_state(client, target, key, &state, local.as_ref(), include_bundled)
         };
-        let mut resolve_key = |target: GameLanguage, key: &str| -> Option<String> {
-            resolve_per_locale(client, target, key, |locale, key| lookup(locale, key))
+        let mut resolve_key =
+            |target: GameLanguage, key: &str, include_bundled: bool| -> Option<String> {
+                resolve_per_locale(client, target, key, |locale, key| {
+                    lookup(locale, key, include_bundled)
+                })
                 .map(|resolved| resolved.text)
-        };
+            };
 
         let map = request
             .map_name
             .as_deref()
             .and_then(map_mo_key)
-            .and_then(|key| resolve_key(language, &key));
+            .and_then(|key| resolve_key(language, &key, true));
         let mode = request
             .match_group
             .as_deref()
             .and_then(mode_mo_key)
-            .and_then(|key| resolve_key(language, key));
+            .and_then(|key| resolve_key(language, key, true));
 
         let mut players = HashMap::new();
         for name in &request.player_names {
             if name.len() > 128 || !name.starts_with("IDS_") {
                 continue;
             }
-            if let Some(text) = resolve_key(language, name) {
+            if let Some(text) = resolve_key(language, name, true) {
                 players.insert(name.clone(), text);
             }
         }
@@ -346,7 +356,9 @@ impl GameTextCache {
         let mut ships = HashMap::new();
         if request.prefer_ship_names {
             // Spanish ship names are always English, even when the Spanish
-            // game text itself is available.
+            // game text itself is available. Ship lookups never fall back to
+            // the bundled dictionary so real MO sources are not shadowed or
+            // stale bundled names preferred over an updated ship catalog.
             let ship_language = language.ship_language();
             for ship in &request.ships {
                 let index = ship
@@ -359,7 +371,7 @@ impl GameTextCache {
                 let Some(key) = index.as_deref().and_then(ship_mo_key) else {
                     continue;
                 };
-                if let Some(text) = resolve_key(ship_language, &key) {
+                if let Some(text) = resolve_key(ship_language, &key, false) {
                     ships.insert(ship.id.clone(), text);
                 }
             }
@@ -370,7 +382,7 @@ impl GameTextCache {
             let Some(key) = class_mo_key(class_key) else {
                 continue;
             };
-            if let Some(text) = resolve_key(language, key) {
+            if let Some(text) = resolve_key(language, key, true) {
                 classes.insert(class_key.clone(), text);
             }
         }
@@ -474,19 +486,96 @@ mod tests {
         assert_eq!(cache.resolve(&pve).mode.as_deref(), Some("Operations"));
     }
 
+    fn mo_bytes(entries: &[(&str, &str)]) -> Vec<u8> {
+        let count = entries.len();
+        let mut keys = Vec::new();
+        let mut values = Vec::new();
+        for (key, value) in entries {
+            keys.extend_from_slice(key.as_bytes());
+            keys.push(0);
+            values.extend_from_slice(value.as_bytes());
+            values.push(0);
+        }
+        let mut key_offsets = Vec::new();
+        let mut value_offsets = Vec::new();
+        let mut cursor = 28 + count * 16;
+        for (key, _) in entries {
+            key_offsets.push((cursor, key.len()));
+            cursor += key.len() + 1;
+        }
+        for (_, value) in entries {
+            value_offsets.push((cursor, value.len()));
+            cursor += value.len() + 1;
+        }
+        let mut out = Vec::with_capacity(cursor);
+        let mut push = |value: u32| out.extend_from_slice(&value.to_le_bytes());
+        push(0x9504_12de);
+        push(0);
+        push(count as u32);
+        push(28);
+        push((28 + count * 8) as u32);
+        push(0);
+        push(0);
+        for (offset, length) in &key_offsets {
+            push(*length as u32);
+            push(*offset as u32);
+        }
+        for (offset, length) in &value_offsets {
+            push(*length as u32);
+            push(*offset as u32);
+        }
+        out.extend_from_slice(&keys);
+        out.extend_from_slice(&values);
+        out
+    }
+
+    fn temp_dir(label: &str) -> PathBuf {
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system clock")
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "tomato-radar-game-text-unit-{label}-{}-{timestamp}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&path).expect("create temp directory");
+        path
+    }
+
     #[test]
-    fn prefer_ship_names_uses_the_generated_index_before_the_catalog() {
+    fn prefer_ship_names_uses_real_mo_sources_and_skips_bundled_fallback() {
         let cache = GameTextCache::new();
+        let mut without_mo = request(Client::Wargaming, Language::ZhCn);
+        without_mo.prefer_ship_names = true;
+        assert!(
+            cache.resolve(&without_mo).ships.is_empty(),
+            "ship names never fall back to bundled dictionaries"
+        );
+
+        let root = temp_dir("ship-mo");
+        let zh_sg = root
+            .join("bin")
+            .join("77")
+            .join("res")
+            .join("texts")
+            .join("zh_sg")
+            .join("LC_MESSAGES")
+            .join("global.mo");
+        std::fs::create_dir_all(zh_sg.parent().expect("mo parent")).expect("create mo dir");
+        std::fs::write(&zh_sg, mo_bytes(&[("IDS_PZSC719", "MO 天津")])).expect("write global.mo");
+
         let mut preferred = request(Client::Wargaming, Language::ZhCn);
+        preferred.game_root = Some(root.to_string_lossy().into_owned());
         preferred.prefer_ship_names = true;
         let response = cache.resolve(&preferred);
         assert_eq!(
             response.ships.get("3540956368").map(String::as_str),
-            Some("天津"),
-            "bundled ship index map resolves IDS_PZSC719"
+            Some("MO 天津"),
+            "bundled ship index map resolves IDS_PZSC719 against local global.mo"
         );
 
         let mut indexed = request(Client::Wargaming, Language::ZhCn);
+        indexed.game_root = Some(root.to_string_lossy().into_owned());
         indexed.prefer_ship_names = true;
         indexed.ships = vec![GameTextShip {
             id: "9999999999".to_owned(),
@@ -495,15 +584,31 @@ mod tests {
         let response = cache.resolve(&indexed);
         assert_eq!(
             response.ships.get("9999999999").map(String::as_str),
-            Some("天津"),
+            Some("MO 天津"),
             "a downloaded catalog's index works for new ships"
         );
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn spanish_ship_names_use_english_while_other_text_stays_spanish() {
         let cache = GameTextCache::new();
+        let root = temp_dir("spanish-ship-mo");
+        let en_mo = root
+            .join("bin")
+            .join("77")
+            .join("res")
+            .join("texts")
+            .join("en")
+            .join("LC_MESSAGES")
+            .join("global.mo");
+        std::fs::create_dir_all(en_mo.parent().expect("mo parent")).expect("create mo dir");
+        std::fs::write(&en_mo, mo_bytes(&[("IDS_PZSC719", "Tianjin")]))
+            .expect("write en global.mo");
+
         let mut request = request(Client::Wargaming, Language::Es);
+        request.game_root = Some(root.to_string_lossy().into_owned());
         request.map_name = Some("spaces/28_naval_mission".to_owned());
         request.prefer_ship_names = true;
         let spanish = cache.resolve(&request);
@@ -511,8 +616,10 @@ mod tests {
         assert_eq!(
             spanish.ships.get("3540956368").map(String::as_str),
             Some("Tianjin"),
-            "the shipped English name is used for ship text"
+            "the English MO ship name is used for Spanish rosters"
         );
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

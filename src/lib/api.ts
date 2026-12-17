@@ -148,6 +148,8 @@ export interface Preferences {
   gameTextPromptDismissed: boolean;
   /** What an ordinary main-window close request does. */
   closeBehavior: CloseBehavior;
+  /** Number of automatic retries after a player statistics lookup fails. */
+  statsRetryCount: number;
 }
 
 export const DEFAULT_PREFERENCES: Preferences = {
@@ -167,10 +169,11 @@ export const DEFAULT_PREFERENCES: Preferences = {
   theme: 'dark',
   language: 'auto',
   gameLanguage: 'auto',
-  preferGameShipNames: false,
+  preferGameShipNames: true,
   gameTextAutoUpdate: true,
   gameTextPromptDismissed: false,
   closeBehavior: 'ask',
+  statsRetryCount: 2,
 };
 
 /** One roster ship sent to the game text lookup. */

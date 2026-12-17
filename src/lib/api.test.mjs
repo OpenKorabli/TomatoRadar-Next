@@ -23,6 +23,9 @@ globalThis.__ipcCalls = [];
 globalThis.__ipcResponses = {};
 
 const progressUrl = compileModule('./progress.ts');
+const messagesUrl = compileModule('./messages.ts');
+const i18nUrl = compileModule('./i18n.ts', { './messages': messagesUrl });
+const errors = await loadModule('./errors.ts', { './i18n': i18nUrl });
 const api = await loadModule('./api.ts', {
   '@tauri-apps/api/core': stub,
   './progress': progressUrl,
@@ -85,7 +88,44 @@ test('preferences default to automatic live region detection', () => {
   assert.equal(api.DEFAULT_PREFERENCES.fadeByBattles, true);
   assert.equal(api.DEFAULT_PREFERENCES.accountStableBattles, 2000);
   assert.equal(api.DEFAULT_PREFERENCES.shipStableBattles, 60);
+  assert.equal(api.DEFAULT_PREFERENCES.preferGameShipNames, true);
   assert.equal(api.DEFAULT_PREFERENCES.closeBehavior, 'ask');
+  assert.equal(api.DEFAULT_PREFERENCES.statsRetryCount, 2);
+});
+
+test('stats retry count preference validates integer bounds from 0 to 10', () => {
+  assert.equal(preferences.STATS_RETRY_MIN, 0);
+  assert.equal(preferences.STATS_RETRY_MAX, 10);
+  assert.equal(preferences.DEFAULT_STATS_RETRY_COUNT, 2);
+  assert.equal(preferences.normalizeStatsRetryCount(undefined), 2);
+  assert.equal(preferences.normalizeStatsRetryCount(null), 2);
+  assert.equal(preferences.normalizeStatsRetryCount(0), 0);
+  assert.equal(preferences.normalizeStatsRetryCount(10), 10);
+  assert.equal(preferences.normalizeStatsRetryCount('4'), 4);
+  assert.equal(preferences.normalizeStatsRetryCount(-1), 2);
+  assert.equal(preferences.normalizeStatsRetryCount(11), 2);
+  assert.equal(preferences.normalizeStatsRetryCount(1.5), 2);
+  assert.equal(preferences.normalizeStatsRetryCount('abc'), 2);
+  assert.equal(preferences.isValidStatsRetryCount(0), true);
+  assert.equal(preferences.isValidStatsRetryCount(10), true);
+  assert.equal(preferences.isValidStatsRetryCount(-1), false);
+  assert.equal(preferences.isValidStatsRetryCount(11), false);
+  assert.equal(preferences.isValidStatsRetryCount(2.5), false);
+});
+
+test('stats retryability only skips permanent input/config errors', () => {
+  assert.equal(errors.isRetryableStatsError('战绩服务请求超时'), true);
+  assert.equal(errors.isRetryableStatsError('无法连接战绩服务：reset'), true);
+  assert.equal(errors.isRetryableStatsError('战绩服务返回错误：HTTP 503'), true);
+  assert.equal(errors.isRetryableStatsError('无法解析战绩数据：eof'), true);
+  assert.equal(errors.isRetryableStatsError('unknown failure'), true);
+  assert.equal(errors.isRetryableStatsError('未找到昵称为“Player”的玩家'), false);
+  assert.equal(errors.isRetryableStatsError('账号 ID 必须是数字'), false);
+  assert.equal(errors.isRetryableStatsError('舰艇 ID 必须是数字'), false);
+  assert.equal(
+    errors.isRetryableStatsError('联网战绩查询未开启。请在设置中明确开启后再试。'),
+    false,
+  );
 });
 
 test('close behavior prefers ask for missing and malformed values', () => {
@@ -139,6 +179,28 @@ test('feedback destinations are fixed and only site names cross the IPC boundary
     feedback.openFeedback('https://github.com/OpenKorabli/TomatoRadar-Next/issues'),
   );
   await assert.rejects(() => feedback.openFeedback('mailto:example@example.com'));
+  assert.deepEqual(globalThis.__ipcCalls, []);
+});
+
+test('about page project links are fixed and only allowlisted link names cross IPC', async () => {
+  assert.deepEqual(feedback.ABOUT_LINKS, ['repo', 'aperadar']);
+  assert.deepEqual(feedback.ABOUT_LINK_URLS, {
+    repo: 'https://github.com/OpenKorabli/TomatoRadar-Next',
+    aperadar: 'https://lxdev.org/aperadar/',
+  });
+  globalThis.__ipcCalls = [];
+  globalThis.__ipcResponses = {};
+  await feedback.openAboutLink('repo');
+  await feedback.openAboutLink('aperadar');
+  assert.deepEqual(globalThis.__ipcCalls, [
+    { command: 'open_about_link', args: { link: 'repo' } },
+    { command: 'open_about_link', args: { link: 'aperadar' } },
+  ]);
+  globalThis.__ipcCalls = [];
+  await assert.rejects(() =>
+    feedback.openAboutLink('https://github.com/OpenKorabli/TomatoRadar-Next'),
+  );
+  await assert.rejects(() => feedback.openAboutLink('https://lxdev.org/aperadar/'));
   assert.deepEqual(globalThis.__ipcCalls, []);
 });
 

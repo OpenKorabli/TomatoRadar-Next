@@ -126,7 +126,7 @@
   const enemyRows = $derived(buildRows(split.enemies, context));
   const unknownRows = $derived(buildRows(split.unknown, context));
   // The rail has no headers of its own, so it only follows the default
-  // humans-first rule and keeps its roster order under explicit table sorts.
+  // humans-first, ship-class/tier rule and keeps its roster order under explicit table sorts.
   const unknownSorted = $derived(
     sort.key === 'default'
       ? sortRows(

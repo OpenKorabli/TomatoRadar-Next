@@ -57,7 +57,7 @@
     tPlural,
     type Locale,
   } from './lib/i18n';
-  import { localizeError, type ErrorCategory } from './lib/errors';
+  import { isRetryableStatsError, localizeError, type ErrorCategory } from './lib/errors';
   import { isBotPlayer, lookupKey, sameBattle, splitTeams } from './lib/match';
   import {
     effectiveRegionFor,
@@ -71,6 +71,7 @@
   import {
     DEFAULT_ACCOUNT_STABLE,
     DEFAULT_SHIP_STABLE,
+    DEFAULT_STATS_RETRY_COUNT,
     normalizeAutoCheckPreference,
     normalizeCatalogUpdatesPreference,
     normalizeCloseBehaviorPreference,
@@ -79,6 +80,7 @@
     normalizePreferGameShipNamesPreference,
     normalizeRegionSelectedPreference,
     normalizeStableBattles,
+    normalizeStatsRetryCount,
   } from './lib/preferences';
   import {
     StatsScheduler,
@@ -99,7 +101,7 @@
     setWindowTitle,
     type ClosePromptPayload,
   } from './lib/desktop';
-  import { openFeedback } from './lib/feedback';
+  import { openAboutLink, openFeedback } from './lib/feedback';
   import {
     INITIAL_UPDATE_VIEW,
     canCheckUpdate,
@@ -228,6 +230,8 @@
 
   function makeScheduler(kind: 'live' | 'manual') {
     return new StatsScheduler<Stats>({
+      maxRetries: preferences.statsRetryCount,
+      shouldRetry: isRetryableStatsError,
       onLoading: (key) => {
         setSessionLookup(kind, key, { state: 'loading' });
       },
@@ -245,6 +249,12 @@
 
   const liveScheduler = makeScheduler('live');
   const manualScheduler = makeScheduler('manual');
+
+  $effect(() => {
+    const retries = preferences.statsRetryCount;
+    liveScheduler.setMaxRetries(retries);
+    manualScheduler.setMaxRetries(retries);
+  });
 
   function setSessionLookup(kind: 'live' | 'manual', key: string, value: Lookup) {
     if (kind === 'live') {
@@ -1601,6 +1611,15 @@
     void persist();
   }
 
+  function setStatsRetryCount(value: number) {
+    const normalized = normalizeStatsRetryCount(value, DEFAULT_STATS_RETRY_COUNT);
+    if (normalized === preferences.statsRetryCount) {
+      return;
+    }
+    preferences.statsRetryCount = normalized;
+    void persist();
+  }
+
   async function loadCatalogSummary(client: Client) {
     const request = catalogRequest[client] ?? 0;
     try {
@@ -1889,6 +1908,10 @@
             loaded.regionSelected,
           ),
           closeBehavior: normalizeCloseBehaviorPreference(loaded.closeBehavior),
+          statsRetryCount: normalizeStatsRetryCount(
+            loaded.statsRetryCount,
+            DEFAULT_PREFERENCES.statsRetryCount,
+          ),
         };
       } catch (error) {
         setError(error, 'loadSettings');
@@ -2298,6 +2321,7 @@
     onToggleMonitor={toggleMonitorSetting}
     onRequestNetwork={requestNetwork}
     onDisableNetwork={disableNetwork}
+    onStatsRetryCount={setStatsRetryCount}
     onToggleCatalogUpdates={toggleCatalogUpdates}
     onUpdateCatalog={(client) => void updateCatalog(client)}
     onToggleFade={toggleFadeByBattles}
@@ -2361,6 +2385,7 @@
     onCheckUpdate={() => void checkForUpdates()}
     onInstallUpdate={() => void installOfferedUpdate()}
     onOpenFeedback={openFeedback}
+    onOpenAboutLink={openAboutLink}
     onClose={closeAbout}
   />
 {/if}

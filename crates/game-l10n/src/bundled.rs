@@ -1,9 +1,9 @@
 //! Compact dictionaries compiled into the application.
 //!
 //! The files under `data/` are generated from real game installations. They
-//! contain map titles, battle modes, ship classes, nations, short AI names and
-//! names of catalogued ships only — never whole MO files, descriptions or
-//! mission dialogue.
+//! contain map titles, battle modes, ship classes, nations, and short AI names
+//! only — never whole MO files, descriptions, mission dialogue, or ship names
+//! (ship names come from real MO sources or the ship catalog).
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -221,6 +221,26 @@ mod tests {
                 }
                 for value in dict.entries.values() {
                     assert!(!value.trim().is_empty(), "{client:?} {language:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn dictionaries_do_not_embed_ship_names() {
+        for (client_index, client) in [GameClient::Wargaming, GameClient::Lesta]
+            .into_iter()
+            .enumerate()
+        {
+            let ship_indices = &ship_indexes()[client_index];
+            for language in GameLanguage::ALL {
+                let dict = dictionary(client, language);
+                for index in ship_indices.values() {
+                    let key = format!("IDS_{index}");
+                    assert!(
+                        !dict.entries.contains_key(&key),
+                        "{client:?} {language:?} unexpectedly embeds ship key {key}"
+                    );
                 }
             }
         }

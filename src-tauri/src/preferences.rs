@@ -173,11 +173,12 @@ pub struct Preferences {
         deserialize_with = "deserialize_language"
     )]
     pub game_language: Language,
-    /// Whether game MO ship names are preferred over the ship catalog.
+    /// Whether real MO ship names are preferred over the ship catalog.
     ///
-    /// Fresh installs and older files without this field keep the catalog
-    /// names. A damaged value also falls back to off without discarding the
-    /// rest of the file.
+    /// Fresh installs and older files without this field default to on so
+    /// installed, imported, or downloaded MO translations apply uniformly to
+    /// ship names. An explicit saved `false` is preserved, and a damaged value
+    /// falls back to the default without discarding the rest of the file.
     #[serde(
         default = "default_prefer_game_ship_names",
         deserialize_with = "deserialize_prefer_game_ship_names"
@@ -210,6 +211,15 @@ pub struct Preferences {
         deserialize_with = "deserialize_close_behavior"
     )]
     pub close_behavior: CloseBehavior,
+    /// Number of automatic retries after a player statistics request fails.
+    ///
+    /// `0` disables automatic retries. Missing or out-of-range values fall
+    /// back to the default without discarding other preferences.
+    #[serde(
+        default = "default_stats_retry_count",
+        deserialize_with = "deserialize_stats_retry_count"
+    )]
+    pub stats_retry_count: u32,
 }
 
 impl Default for Preferences {
@@ -235,6 +245,7 @@ impl Default for Preferences {
             game_text_auto_update: default_game_text_auto_update(),
             game_text_prompt_dismissed: default_game_text_prompt_dismissed(),
             close_behavior: default_close_behavior(),
+            stats_retry_count: default_stats_retry_count(),
         }
     }
 }
@@ -269,6 +280,31 @@ fn default_game_text_prompt_dismissed() -> bool {
 
 fn default_close_behavior() -> CloseBehavior {
     CloseBehavior::Ask
+}
+
+fn default_stats_retry_count() -> u32 {
+    2
+}
+
+const STATS_RETRY_MAX: u32 = 10;
+
+fn normalize_stats_retry_count(value: u32) -> u32 {
+    if value <= STATS_RETRY_MAX {
+        value
+    } else {
+        default_stats_retry_count()
+    }
+}
+
+fn deserialize_stats_retry_count<'de, D>(deserializer: D) -> Result<u32, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(match value.as_u64() {
+        Some(number) if number <= u64::from(STATS_RETRY_MAX) => number as u32,
+        _ => default_stats_retry_count(),
+    })
 }
 
 /// Reads a stored close behavior without letting one bad value reset the
@@ -436,7 +472,7 @@ fn default_language() -> Language {
 }
 
 fn default_prefer_game_ship_names() -> bool {
-    false
+    true
 }
 
 /// Reads the optional game-ship-name preference without discarding the rest
@@ -446,7 +482,9 @@ where
     D: Deserializer<'de>,
 {
     let value = serde_json::Value::deserialize(deserializer)?;
-    Ok(value.as_bool().unwrap_or(false))
+    Ok(value
+        .as_bool()
+        .unwrap_or_else(default_prefer_game_ship_names))
 }
 
 /// Reads a stored theme without letting one bad value reset the whole file.
@@ -533,6 +571,7 @@ pub fn save(config_dir: &Path, preferences: &Preferences) -> Result<(), String> 
         normalize_stable(normalized.account_stable_battles, default_account_stable());
     normalized.ship_stable_battles =
         normalize_stable(normalized.ship_stable_battles, default_ship_stable());
+    normalized.stats_retry_count = normalize_stats_retry_count(normalized.stats_retry_count);
     fs::create_dir_all(config_dir).map_err(|error| format!("无法创建配置目录：{error}"))?;
     let bytes = serde_json::to_vec_pretty(&normalized)
         .map_err(|error| format!("无法序列化设置：{error}"))?;
@@ -578,10 +617,11 @@ mod tests {
             theme: Theme::Light,
             language: Language::ZhTw,
             game_language: Language::Ru,
-            prefer_game_ship_names: true,
+            prefer_game_ship_names: false,
             game_text_auto_update: false,
             game_text_prompt_dismissed: true,
             close_behavior: CloseBehavior::Tray,
+            stats_retry_count: 4,
         };
         save(&directory, &preferences).expect("save preferences");
         assert_eq!(load(&directory), preferences);
@@ -896,23 +936,23 @@ mod tests {
     }
 
     #[test]
-    fn prefer_game_ship_names_defaults_off_and_round_trips() {
+    fn prefer_game_ship_names_defaults_on_and_round_trips() {
         let defaults = Preferences::default();
-        assert!(!defaults.prefer_game_ship_names);
+        assert!(defaults.prefer_game_ship_names);
         let directory = temp_dir("prefer-game-ship-names");
         let preferences = Preferences {
-            prefer_game_ship_names: true,
+            prefer_game_ship_names: false,
             ..Preferences::default()
         };
         save(&directory, &preferences).expect("save preference");
         let raw = fs::read_to_string(directory.join(FILE_NAME)).expect("read preferences");
-        assert!(raw.contains("\"preferGameShipNames\": true"), "{raw}");
+        assert!(raw.contains("\"preferGameShipNames\": false"), "{raw}");
         assert_eq!(load(&directory), preferences);
         let _ = fs::remove_dir_all(&directory);
     }
 
     #[test]
-    fn missing_or_invalid_prefer_game_ship_names_stays_off() {
+    fn missing_or_invalid_prefer_game_ship_names_defaults_on() {
         let directory = temp_dir("invalid-prefer-game-ship-names");
         fs::write(
             directory.join(FILE_NAME),
@@ -920,7 +960,7 @@ mod tests {
         )
         .expect("write legacy preferences");
         let loaded = load(&directory);
-        assert!(!loaded.prefer_game_ship_names);
+        assert!(loaded.prefer_game_ship_names);
         assert_eq!(loaded.language, Language::De);
         assert_eq!(loaded.region, Region::Eu);
 
@@ -930,7 +970,7 @@ mod tests {
         )
         .expect("write invalid preference");
         let loaded = load(&directory);
-        assert!(!loaded.prefer_game_ship_names);
+        assert!(loaded.prefer_game_ship_names);
         assert_eq!(loaded.language, Language::Ru);
         assert_eq!(loaded.region, Region::Na);
         assert!(loaded.network_enabled);
@@ -1344,6 +1384,55 @@ mod tests {
             assert_eq!(loaded.region, Region::Na);
             assert!(loaded.network_enabled);
         }
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn stats_retry_count_defaults_to_two_round_trips_and_validates_bounds() {
+        assert_eq!(Preferences::default().stats_retry_count, 2);
+
+        for count in [0, 2, 10] {
+            let directory = temp_dir(&format!("retry-{count}"));
+            let preferences = Preferences {
+                stats_retry_count: count,
+                ..Preferences::default()
+            };
+            save(&directory, &preferences).expect("save retry count");
+            let raw = fs::read_to_string(directory.join(FILE_NAME)).expect("read preferences");
+            assert!(
+                raw.contains(&format!("\"statsRetryCount\": {count}")),
+                "{count}: {raw}"
+            );
+            assert_eq!(load(&directory), preferences);
+            let _ = fs::remove_dir_all(&directory);
+        }
+
+        let directory = temp_dir("retry-legacy-and-invalid");
+        fs::write(
+            directory.join(FILE_NAME),
+            br#"{"client":"lesta","region":"eu","networkEnabled":true}"#,
+        )
+        .expect("write legacy preferences");
+        assert_eq!(load(&directory).stats_retry_count, 2);
+
+        for damaged in [
+            "{\"client\":\"lesta\",\"statsRetryCount\":-1}",
+            "{\"client\":\"lesta\",\"statsRetryCount\":11}",
+            "{\"client\":\"lesta\",\"statsRetryCount\":\"2\"}",
+            "{\"client\":\"lesta\",\"statsRetryCount\":null}",
+        ] {
+            fs::write(directory.join(FILE_NAME), damaged).expect("write damaged retry count");
+            let loaded = load(&directory);
+            assert_eq!(loaded.stats_retry_count, 2, "{damaged}");
+            assert_eq!(loaded.client, Client::Lesta);
+        }
+
+        let over_limit = Preferences {
+            stats_retry_count: 25,
+            ..Preferences::default()
+        };
+        save(&directory, &over_limit).expect("save normalized retry count");
+        assert_eq!(load(&directory).stats_retry_count, 2);
         let _ = fs::remove_dir_all(&directory);
     }
 }

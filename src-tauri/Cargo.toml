@@ -1,6 +1,6 @@
 [package]
 name = "tomato-radar"
-version = "26.0.0"
+version = "26.0.1"
 description = "番茄雷达 Tomato Radar desktop application"
 edition = "2021"
 publish = false

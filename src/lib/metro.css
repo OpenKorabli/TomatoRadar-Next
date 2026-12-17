@@ -125,9 +125,40 @@
 /* Automatic focus and pointer selection should show the block alone.
    Keep focus outlines for keyboard navigation and contrast preferences. */
 @media (forced-colors: none) and (prefers-contrast: no-preference) {
-  :root:not([data-keyboard-nav]) :is(.metro-choice, .metro-button, .metro-icon-button, .metro-circle-back):focus-visible {
+  :root:not([data-keyboard-nav]) :is(.metro-choice, .metro-button, .metro-icon-button, .metro-circle-back, .metro-link):focus-visible {
     outline: none;
   }
+}
+
+.metro-link {
+  appearance: none;
+  display: inline;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--info);
+  font: inherit;
+  line-height: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.metro-link:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.metro-link:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.metro-link:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .metro-dialog-actions {

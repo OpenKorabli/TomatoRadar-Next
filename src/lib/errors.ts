@@ -158,3 +158,21 @@ export function localizeError(
 export function errorMessageKey(category: ErrorCategory): MessageKey {
   return CATEGORY_KEYS[category];
 }
+
+/**
+ * Whether a failed player statistics lookup is worth retrying automatically.
+ *
+ * Permanent input/configuration failures (disabled networking, invalid IDs,
+ * or exact nickname not found) do not benefit from immediate retries, whereas
+ * timeouts, transport failures, HTTP/service errors, and transient decode
+ * failures can recover automatically.
+ */
+export function isRetryableStatsError(error: unknown): boolean {
+  const category = classifyError(error);
+  return (
+    category !== 'networkDisabled' &&
+    category !== 'invalidAccountId' &&
+    category !== 'invalidShipId' &&
+    category !== 'playerNotFound'
+  );
+}

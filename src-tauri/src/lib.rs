@@ -69,7 +69,12 @@ impl AppState {
 
 /// Starts the desktop application.
 pub fn run() {
-    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    let builder = tauri::Builder::default();
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        tray::reveal_main(app);
+    }));
+    let builder = builder.plugin(tauri_plugin_dialog::init());
     #[cfg(all(windows, feature = "direct-updater", not(feature = "msix")))]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     builder

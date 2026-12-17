@@ -36,6 +36,9 @@ zip = { version = "2.4.2", default-features = false, features = ["flate2", "defl
 flate2 = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-single-instance = "2"
+
 [target.'cfg(windows)'.dependencies]
 update_reqwest = { package = "reqwest", version = "0.13", optional = true, default-features = false }
 tauri-plugin-updater = { version = "2", optional = true, default-features = false, features = ["native-tls"] }

@@ -1,6 +1,6 @@
 [package]
 name = "tomato-replay"
-version = "26.0.1"
+version = "26.0.2"
 edition = "2021"
 description = "Standalone replay metadata parser for World of Warships and Lesta"
 publish = false

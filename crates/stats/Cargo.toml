@@ -1,6 +1,6 @@
 [package]
 name = "tomato-stats"
-version = "26.0.1"
+version = "26.0.2"
 edition = "2021"
 description = "Public player statistics client for TomatoRadar"
 publish = false

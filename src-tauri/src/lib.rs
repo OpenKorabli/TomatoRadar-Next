@@ -7,6 +7,7 @@ pub mod game_text;
 pub mod game_text_download;
 pub mod game_text_mirrors;
 pub mod game_text_store;
+pub mod lan_share;
 pub mod monitor;
 pub mod preferences;
 pub mod profile_links;
@@ -47,6 +48,8 @@ pub struct AppState {
     pub updating: AtomicBool,
     /// Native tray availability and the labels mirrored by its menu.
     pub tray: tray::TrayState,
+    /// Optional read-only LAN companion web server.
+    pub lan_share: lan_share::LanShareManager,
 }
 
 impl AppState {
@@ -86,6 +89,24 @@ pub fn run() {
             let game_text = game_text::GameTextCache::for_config_dir(config_dir.clone());
             let tray_locale = tray::resolve_locale(preferences.language);
             let tray_monitoring = preferences.monitor_enabled && preferences.game_root.is_some();
+            let lan_share = lan_share::LanShareManager::new();
+            if preferences.lan_share_enabled {
+                if let Ok(status) = lan_share.configure(
+                    true,
+                    preferences.lan_share_port,
+                    preferences.lan_share_token.clone(),
+                ) {
+                    if preferences.lan_share_token.is_none() {
+                        if let Some(token) = status.token {
+                            let mut updated = preferences.clone();
+                            updated.lan_share_token = Some(token);
+                            let _ = preferences::save(&config_dir, &updated);
+                        }
+                    }
+                }
+            } else if let Some(ref token) = preferences.lan_share_token {
+                let _ = lan_share.configure(false, preferences.lan_share_port, Some(token.clone()));
+            }
             app.manage(AppState {
                 network_enabled: AtomicBool::new(preferences.network_enabled),
                 stats: StatsService::new()?,
@@ -99,6 +120,7 @@ pub fn run() {
                 exiting: AtomicBool::new(false),
                 updating: AtomicBool::new(false),
                 tray: tray::TrayState::new(),
+                lan_share,
             });
             tray::init(app.handle(), tray_locale, tray_monitoring);
             if let Some(window) = app.get_webview_window("main") {
@@ -144,6 +166,10 @@ pub fn run() {
             commands::open_feedback_link,
             commands::open_about_link,
             commands::store_managed_updates,
+            commands::lan_share_status,
+            commands::lan_share_configure,
+            commands::lan_share_rotate_token,
+            commands::lan_share_update_snapshot,
             #[cfg(all(feature = "direct-updater", not(feature = "msix")))]
             update::check_update,
             #[cfg(all(feature = "direct-updater", not(feature = "msix")))]

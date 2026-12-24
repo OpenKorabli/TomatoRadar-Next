@@ -1,0 +1,2015 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <title>Tomato Radar</title>
+  <style type="text/css">
+    * {
+      box-sizing: border-box;
+      -ms-touch-action: manipulation;
+      touch-action: manipulation;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      font-family: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: 14px;
+      line-height: 1.35;
+      -webkit-text-size-adjust: 100%;
+    }
+
+    body.theme-dark {
+      background-color: #191c1e;
+      color: #f2f2f0;
+    }
+
+    body.theme-light {
+      background-color: #efeee9;
+      color: #1b1b1a;
+    }
+
+    button, select {
+      font-family: inherit;
+      font-size: 13px;
+      border-radius: 0;
+      cursor: pointer;
+    }
+
+    .wrap {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 10px 12px 24px 12px;
+    }
+
+    /* Top status & control bar */
+    .topbar {
+      display: -ms-flexbox;
+      display: -webkit-flex;
+      display: flex;
+      -ms-flex-wrap: wrap;
+      -webkit-flex-wrap: wrap;
+      flex-wrap: wrap;
+      -ms-flex-align: center;
+      -webkit-align-items: center;
+      align-items: center;
+      -ms-flex-pack: justify;
+      -webkit-justify-content: space-between;
+      justify-content: space-between;
+      padding-bottom: 8px;
+      border-bottom: 1px solid #2e3539;
+    }
+
+    body.theme-light .topbar {
+      border-bottom-color: #deddd5;
+    }
+
+    .status-group {
+      display: -ms-flexbox;
+      display: -webkit-flex;
+      display: flex;
+      -ms-flex-align: center;
+      -webkit-align-items: center;
+      align-items: center;
+      margin-bottom: 4px;
+    }
+
+    .dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      margin-right: 6px;
+      background-color: #87d6a0;
+    }
+
+    .dot.warn {
+      background-color: #f0c674;
+    }
+
+    .dot.err {
+      background-color: #ff9b86;
+    }
+
+    .status-text {
+      font-size: 12px;
+      color: #c9c9c5;
+      margin-right: 8px;
+    }
+
+    body.theme-light .status-text {
+      color: #44443f;
+    }
+
+    .progress-text {
+      font-size: 12px;
+      color: #60cdff;
+      font-weight: 600;
+    }
+
+    body.theme-light .progress-text {
+      color: #0067a8;
+    }
+
+    .controls {
+      display: -ms-flexbox;
+      display: -webkit-flex;
+      display: flex;
+      -ms-flex-align: center;
+      -webkit-align-items: center;
+      align-items: center;
+      margin-bottom: 4px;
+    }
+
+    .mbtn {
+      border: 0;
+      padding: 6px 10px;
+      margin-left: 4px;
+      background-color: #333a3e;
+      color: #f2f2f0;
+      font-size: 12px;
+      line-height: 1.2;
+    }
+
+    body.theme-light .mbtn {
+      background-color: #d8d7cf;
+      color: #1b1b1a;
+    }
+
+    .mbtn.active {
+      background-color: #60cdff;
+      color: #002b3d;
+      font-weight: 600;
+    }
+
+    body.theme-light .mbtn.active {
+      background-color: #0067a8;
+      color: #ffffff;
+    }
+
+    /* Match header */
+    .head {
+      padding: 10px 0 8px 0;
+    }
+
+    .head-row {
+      display: -ms-flexbox;
+      display: -webkit-flex;
+      display: flex;
+      -ms-flex-align: center;
+      -webkit-align-items: center;
+      align-items: center;
+      -ms-flex-wrap: wrap;
+      -webkit-flex-wrap: wrap;
+      flex-wrap: wrap;
+    }
+
+    .map-title {
+      margin: 0 8px 2px 0;
+      font-size: 22px;
+      font-weight: 300;
+      letter-spacing: -0.01em;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 7px;
+      font-size: 11px;
+      font-weight: 600;
+      background-color: #243c4d;
+      color: #eef8ff;
+      border: 1px solid #8fc7e5;
+      margin-bottom: 2px;
+    }
+
+    body.theme-light .badge {
+      background-color: #d7ebf7;
+      color: #09364d;
+      border-color: #0067a8;
+    }
+
+    .meta-line {
+      font-size: 12px;
+      color: #9b9b96;
+      margin-top: 2px;
+    }
+
+    body.theme-light .meta-line {
+      color: #64645e;
+    }
+
+    /* Metro pivot tabs */
+    .tabs {
+      display: -ms-flexbox;
+      display: -webkit-flex;
+      display: flex;
+      border-bottom: 1px solid #2e3539;
+      margin: 4px 0 10px 0;
+      overflow-x: auto;
+    }
+
+    body.theme-light .tabs {
+      border-bottom-color: #deddd5;
+    }
+
+    .tab {
+      border: 0;
+      background: transparent;
+      color: #9b9b96;
+      font-size: 17px;
+      font-weight: 300;
+      padding: 6px 14px 8px 2px;
+      margin-right: 10px;
+      border-bottom: 3px solid transparent;
+      white-space: nowrap;
+    }
+
+    body.theme-light .tab {
+      color: #64645e;
+    }
+
+    .tab.active {
+      color: #f2f2f0;
+      font-weight: 600;
+      border-bottom-color: #60cdff;
+    }
+
+    body.theme-light .tab.active {
+      color: #1b1b1a;
+      border-bottom-color: #0067a8;
+    }
+
+    .tab.ally.active {
+      border-bottom-color: #5edabb;
+    }
+
+    .tab.enemy.active {
+      border-bottom-color: #f25755;
+    }
+
+    /* Banners & Waiting state */
+    .banner {
+      padding: 10px 12px;
+      margin-bottom: 10px;
+      border: 1px solid #3b4449;
+      background-color: #202427;
+      font-size: 13px;
+    }
+
+    body.theme-light .banner {
+      border-color: #c9c8bf;
+      background-color: #f8f7f3;
+    }
+
+    .banner.error {
+      border-color: #ff8a73;
+      background-color: #3a1b17;
+      color: #ffc8bc;
+    }
+
+    body.theme-light .banner.error {
+      border-color: #b3261e;
+      background-color: #fbe4df;
+      color: #64140d;
+    }
+
+    .waiting {
+      padding: 28px 16px;
+      margin-top: 12px;
+      background-color: #202427;
+      border-left: 4px solid #60cdff;
+    }
+
+    body.theme-light .waiting {
+      background-color: #f8f7f3;
+      border-left-color: #0067a8;
+    }
+
+    .waiting h2 {
+      margin: 0 0 8px 0;
+      font-size: 20px;
+      font-weight: 300;
+    }
+
+    .waiting p {
+      margin: 4px 0;
+      color: #c9c9c5;
+      font-size: 13px;
+    }
+
+    body.theme-light .waiting p {
+      color: #44443f;
+    }
+
+    /* Toolbar inside list / chart */
+    .subbar {
+      display: -ms-flexbox;
+      display: -webkit-flex;
+      display: flex;
+      -ms-flex-align: center;
+      -webkit-align-items: center;
+      align-items: center;
+      -ms-flex-pack: justify;
+      -webkit-justify-content: space-between;
+      justify-content: space-between;
+      -ms-flex-wrap: wrap;
+      -webkit-flex-wrap: wrap;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+
+    .summary-card {
+      padding: 8px 10px;
+      background-color: #202427;
+      border: 1px solid #2e3539;
+      border-left: 4px solid #5edabb;
+      margin-bottom: 8px;
+    }
+
+    body.theme-light .summary-card {
+      background-color: #f8f7f3;
+      border-color: #deddd5;
+    }
+
+    .summary-card.enemy {
+      border-left-color: #f25755;
+    }
+
+    .summary-title {
+      font-size: 11px;
+      text-transform: uppercase;
+      color: #9b9b96;
+      margin-bottom: 2px;
+    }
+
+    body.theme-light .summary-title {
+      color: #64645e;
+    }
+
+    .summary-stats {
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .select-ctrl {
+      height: 30px;
+      padding: 0 8px;
+      border: 0;
+      background-color: #60cdff;
+      color: #002b3d;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    body.theme-light .select-ctrl {
+      background-color: #0067a8;
+      color: #ffffff;
+    }
+
+    /* Roster rows */
+    .roster-list {
+      border: 1px solid #2e3539;
+      background-color: #202427;
+    }
+
+    body.theme-light .roster-list {
+      border-color: #deddd5;
+      background-color: #f8f7f3;
+    }
+
+    .prow {
+      display: block;
+      width: 100%;
+      text-align: left;
+      border: 0;
+      border-bottom: 1px solid #2e3539;
+      border-left: 3px solid transparent;
+      background-color: transparent;
+      color: inherit;
+      padding: 9px 10px;
+    }
+
+    body.theme-light .prow {
+      border-bottom-color: #deddd5;
+    }
+
+    .prow.alt {
+      background-color: #1d2123;
+    }
+
+    body.theme-light .prow.alt {
+      background-color: #f1f0eb;
+    }
+
+    .prow.self {
+      background-color: #3a2e1b;
+      border-left-color: #d9a441;
+    }
+
+    body.theme-light .prow.self {
+      background-color: #f5e8c8;
+      border-left-color: #9a6a12;
+    }
+
+    .prow-top {
+      display: -ms-flexbox;
+      display: -webkit-flex;
+      display: flex;
+      -ms-flex-align: baseline;
+      -webkit-align-items: baseline;
+      align-items: baseline;
+      -ms-flex-pack: justify;
+      -webkit-justify-content: space-between;
+      justify-content: space-between;
+    }
+
+    .pname-wrap {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      padding-right: 8px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .pbot {
+      opacity: 0.72;
+      font-weight: 400;
+    }
+
+    .clan {
+      font-weight: 600;
+      margin-right: 3px;
+    }
+
+    .pwr {
+      font-size: 15px;
+      font-weight: 700;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .prow-sub {
+      display: -ms-flexbox;
+      display: -webkit-flex;
+      display: flex;
+      -ms-flex-align: baseline;
+      -webkit-align-items: baseline;
+      align-items: baseline;
+      -ms-flex-pack: justify;
+      -webkit-justify-content: space-between;
+      justify-content: space-between;
+      margin-top: 3px;
+      font-size: 12px;
+      color: #c9c9c5;
+    }
+
+    body.theme-light .prow-sub {
+      color: #44443f;
+    }
+
+    .pship {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      padding-right: 8px;
+    }
+
+    .pmetrics {
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .pnote {
+      color: #9b9b96;
+      font-size: 12px;
+    }
+
+    body.theme-light .pnote {
+      color: #64645e;
+    }
+
+    /* Compare & Chart panel */
+    .compare-box {
+      border: 1px solid #2e3539;
+      background-color: #202427;
+      padding: 10px;
+      margin-bottom: 10px;
+    }
+
+    body.theme-light .compare-box {
+      border-color: #deddd5;
+      background-color: #f8f7f3;
+    }
+
+    .compare-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    .compare-table td {
+      padding: 4px 4px;
+      vertical-align: middle;
+    }
+
+    .compare-ally {
+      color: #8feacb;
+      font-weight: 600;
+    }
+
+    body.theme-light .compare-ally {
+      color: #0b5d4b;
+    }
+
+    .compare-enemy {
+      color: #ffaaa8;
+      font-weight: 600;
+    }
+
+    body.theme-light .compare-enemy {
+      color: #9b1c18;
+    }
+
+    .chart-box {
+      border: 1px solid #2e3539;
+      background-color: #202427;
+      padding: 10px;
+    }
+
+    body.theme-light .chart-box {
+      border-color: #deddd5;
+      background-color: #f8f7f3;
+    }
+
+    .chart-svg-wrap {
+      width: 100%;
+      overflow: hidden;
+    }
+
+    .callout {
+      margin-top: 8px;
+      padding: 8px 10px;
+      background-color: #141719;
+      border-left: 3px solid #60cdff;
+      display: -ms-flexbox;
+      display: -webkit-flex;
+      display: flex;
+      -ms-flex-align: center;
+      -webkit-align-items: center;
+      align-items: center;
+      -ms-flex-pack: justify;
+      -webkit-justify-content: space-between;
+      justify-content: space-between;
+      font-size: 12px;
+    }
+
+    body.theme-light .callout {
+      background-color: #e7e6e0;
+      border-left-color: #0067a8;
+    }
+
+    .callout-info {
+      padding-right: 8px;
+    }
+
+    /* Unknown players */
+    .unknown-box {
+      margin-top: 12px;
+      border: 1px solid #2e3539;
+      background-color: #202427;
+      padding: 8px 10px;
+    }
+
+    body.theme-light .unknown-box {
+      border-color: #deddd5;
+      background-color: #f8f7f3;
+    }
+
+    /* Modal Player Detail */
+    .modal-backdrop {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      background-color: rgba(0, 0, 0, 0.72);
+      z-index: 100;
+      padding: 16px 12px;
+      overflow-y: auto;
+    }
+
+    .modal-card {
+      max-width: 420px;
+      margin: 24px auto;
+      background-color: #262b2e;
+      border: 1px solid #59656b;
+      border-top: 4px solid #60cdff;
+      padding: 14px;
+      color: #f2f2f0;
+    }
+
+    body.theme-light .modal-card {
+      background-color: #ffffff;
+      border-color: #8f8e86;
+      color: #1b1b1a;
+    }
+
+    .modal-card.tone-ally {
+      border-top-color: #5edabb;
+    }
+
+    .modal-card.tone-enemy {
+      border-top-color: #f25755;
+    }
+
+    .modal-card.tone-unknown {
+      border-top-color: #f0c674;
+    }
+
+    .modal-head {
+      display: -ms-flexbox;
+      display: -webkit-flex;
+      display: flex;
+      -ms-flex-pack: justify;
+      -webkit-justify-content: space-between;
+      justify-content: space-between;
+      -ms-flex-align: start;
+      -webkit-align-items: flex-start;
+      align-items: flex-start;
+      margin-bottom: 10px;
+    }
+
+    .modal-name {
+      font-size: 18px;
+      font-weight: 600;
+      word-break: break-all;
+    }
+
+    .modal-ship {
+      font-size: 13px;
+      color: #c9c9c5;
+      margin-top: 2px;
+    }
+
+    body.theme-light .modal-ship {
+      color: #44443f;
+    }
+
+    .stats-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 6px;
+      font-size: 13px;
+    }
+
+    .stats-table th, .stats-table td {
+      padding: 6px 4px;
+      border-bottom: 1px solid #2e3539;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
+    body.theme-light .stats-table th, body.theme-light .stats-table td {
+      border-bottom-color: #deddd5;
+    }
+
+    .stats-table th:first-child, .stats-table td:first-child {
+      text-align: left;
+    }
+
+    .stats-table thead th {
+      font-size: 11px;
+      color: #9b9b96;
+      font-weight: 400;
+    }
+
+    body.theme-light .stats-table thead th {
+      color: #64645e;
+    }
+
+    .modal-note {
+      margin: 8px 0 0 0;
+      font-size: 12px;
+      color: #c9c9c5;
+    }
+
+    body.theme-light .modal-note {
+      color: #44443f;
+    }
+
+    .detail-links {
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px solid #2e3539;
+    }
+
+    body.theme-light .detail-links {
+      border-top-color: #deddd5;
+    }
+
+    .profile-link {
+      display: inline-block;
+      margin: 6px 6px 0 0;
+      padding: 6px 10px;
+      background-color: #333a3e;
+      color: #f2f2f0;
+      text-decoration: none;
+      font-size: 12px;
+      line-height: 1.2;
+      border-bottom: 2px solid #60cdff;
+    }
+
+    body.theme-light .profile-link {
+      background-color: #d8d7cf;
+      color: #1b1b1a;
+      border-bottom-color: #0067a8;
+    }
+
+    .hidden {
+      display: none;
+    }
+  </style>
+</head>
+<body class="theme-dark">
+  <div class="wrap">
+    <div class="topbar">
+      <div class="status-group">
+        <span id="conn-dot" class="dot"></span>
+        <span id="conn-text" class="status-text">Connecting...</span>
+        <span id="progress-text" class="progress-text"></span>
+      </div>
+      <div class="controls">
+        <button id="btn-metric-account" type="button" class="mbtn active">Account</button>
+        <button id="btn-metric-ship" type="button" class="mbtn">Ship</button>
+        <button id="btn-theme" type="button" class="mbtn">Light</button>
+      </div>
+    </div>
+
+    <div id="auth-error" class="banner error hidden"></div>
+
+    <div id="idle-view" class="waiting hidden">
+      <h2 id="idle-title">Waiting for match...</h2>
+      <p id="idle-desc"></p>
+      <p id="idle-meta" class="meta-line"></p>
+    </div>
+
+    <div id="match-view" class="hidden">
+      <div class="head">
+        <div class="head-row">
+          <h1 id="map-title" class="map-title"></h1>
+          <span id="source-badge" class="badge hidden"></span>
+        </div>
+        <div id="match-meta" class="meta-line"></div>
+      </div>
+
+      <div id="offline-banner" class="banner hidden"></div>
+
+      <div class="tabs" role="tablist">
+        <button id="tab-ally" type="button" class="tab ally active">Ally</button>
+        <button id="tab-enemy" type="button" class="tab enemy">Enemy</button>
+        <button id="tab-chart" type="button" class="tab">Chart</button>
+      </div>
+
+      <div id="panel-list">
+        <div id="team-summary" class="summary-card">
+          <div id="summary-title" class="summary-title"></div>
+          <div id="summary-stats" class="summary-stats"></div>
+        </div>
+        <div class="subbar">
+          <span id="list-hint" class="pnote"></span>
+          <select id="sort-select" class="select-ctrl" aria-label="Sort">
+            <option value="default">Default</option>
+            <option value="winRate">Win Rate</option>
+            <option value="avgDamage">Avg Damage</option>
+            <option value="battles">Battles</option>
+          </select>
+        </div>
+        <div id="roster-list" class="roster-list"></div>
+      </div>
+
+      <div id="panel-chart" class="hidden">
+        <div class="compare-box">
+          <table class="compare-table">
+            <tbody id="compare-body"></tbody>
+          </table>
+        </div>
+        <div class="chart-box">
+          <div class="subbar">
+            <span id="chart-sub" class="pnote"></span>
+            <select id="chart-mode-select" class="select-ctrl" aria-label="Chart mode">
+              <option value="lineDesc">Line (High to Low)</option>
+              <option value="lineAsc">Line (Low to High)</option>
+              <option value="barsClassTier">Bars (Class / Tier)</option>
+              <option value="barsTierClass">Bars (Tier / Class)</option>
+              <option value="barsClass">Bars (Class)</option>
+              <option value="barsTier">Bars (Tier)</option>
+              <option value="kde">Win Rate Density (KDE)</option>
+            </select>
+          </div>
+          <div id="chart-empty" class="pnote hidden"></div>
+          <div id="chart-svg-wrap" class="chart-svg-wrap"></div>
+          <div id="chart-callout" class="callout hidden">
+            <span id="callout-info" class="callout-info"></span>
+            <button id="callout-detail-btn" type="button" class="mbtn active hidden">Details</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="unknown-section" class="unknown-box hidden">
+        <div id="unknown-title" class="summary-title"></div>
+        <div id="unknown-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="detail-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div id="detail-card" class="modal-card">
+      <div class="modal-head">
+        <div>
+          <div id="detail-name" class="modal-name"></div>
+          <div id="detail-ship" class="modal-ship"></div>
+        </div>
+        <button id="detail-close" type="button" class="mbtn">Close</button>
+      </div>
+      <p id="detail-status" class="modal-note hidden"></p>
+      <table id="detail-table" class="stats-table hidden">
+        <thead>
+          <tr>
+            <th></th>
+            <th id="th-battles">Battles</th>
+            <th id="th-wr">Win Rate</th>
+            <th id="th-dmg">Avg Damage</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td id="td-scope-account">Account</td>
+            <td id="td-acc-battles"></td>
+            <td id="td-acc-wr"></td>
+            <td id="td-acc-dmg"></td>
+          </tr>
+          <tr>
+            <td id="td-scope-ship">Ship</td>
+            <td id="td-ship-battles"></td>
+            <td id="td-ship-wr"></td>
+            <td id="td-ship-dmg"></td>
+          </tr>
+        </tbody>
+      </table>
+      <p id="detail-extra-note" class="modal-note hidden"></p>
+      <div id="detail-links" class="detail-links hidden"></div>
+    </div>
+  </div>
+
+  <script type="text/javascript">
+    (function () {
+      var SVG_NS = 'http://www.w3.org/2000/svg';
+      var queryToken = extractQueryToken();
+      var state = {
+        rev: 0,
+        snapshot: null,
+        tab: 'ally',
+        metric: 'account',
+        sortKey: 'default',
+        chartMode: 'lineDesc',
+        themeOverride: null,
+        selectedPlayerKey: null,
+        focusedChartRow: null,
+        connState: 'connecting',
+        unauthorized: false,
+        backoffMs: 1500
+      };
+      var pollTimer = null;
+      var activeXhr = null;
+
+      function el(id) {
+        return document.getElementById(id);
+      }
+
+      function hasClass(node, name) {
+        if (!node || !node.className) { return false; }
+        return (' ' + node.className + ' ').indexOf(' ' + name + ' ') !== -1;
+      }
+
+      function addClass(node, name) {
+        if (!node || hasClass(node, name)) { return; }
+        node.className = node.className ? node.className + ' ' + name : name;
+      }
+
+      function removeClass(node, name) {
+        if (!node || !node.className) { return; }
+        var parts = node.className.split(' ');
+        var out = [];
+        var i;
+        for (i = 0; i < parts.length; i += 1) {
+          if (parts[i] && parts[i] !== name) {
+            out.push(parts[i]);
+          }
+        }
+        node.className = out.join(' ');
+      }
+
+      function setVisible(node, visible) {
+        if (!node) { return; }
+        if (visible) { removeClass(node, 'hidden'); } else { addClass(node, 'hidden'); }
+      }
+
+      function clearNode(node) {
+        while (node && node.firstChild) {
+          node.removeChild(node.firstChild);
+        }
+      }
+
+      function extractQueryToken() {
+        var search = window.location.search || '';
+        if (search.charAt(0) === '?') { search = search.substring(1); }
+        var pairs = search.split('&');
+        var i, idx, k, v;
+        for (i = 0; i < pairs.length; i += 1) {
+          idx = pairs[i].indexOf('=');
+          k = idx === -1 ? pairs[i] : pairs[i].substring(0, idx);
+          if (k === 't') {
+            v = idx === -1 ? '' : pairs[i].substring(idx + 1);
+            try { return decodeURIComponent(v.replace(/\+/g, ' ')); } catch (e) { return v; }
+          }
+        }
+        return null;
+      }
+
+      function activeTheme() {
+        if (state.themeOverride) { return state.themeOverride; }
+        if (state.snapshot && state.snapshot.theme === 'light') { return 'light'; }
+        return 'dark';
+      }
+
+      function lbl(key, fallback) {
+        if (state.snapshot && state.snapshot.labels && state.snapshot.labels[key]) {
+          return state.snapshot.labels[key];
+        }
+        return fallback;
+      }
+
+      function colorFor(obj, field, theme) {
+        if (!obj) { return ''; }
+        var key = field + (theme === 'light' ? 'ColorLight' : 'ColorDark');
+        return obj[key] || '';
+      }
+
+      function playerStatBlock(player, metric) {
+        return metric === 'ship' ? player.ship : player.account;
+      }
+
+      function usableStats(player, metric) {
+        if (!player || player.status !== 'ok') { return false; }
+        var block = playerStatBlock(player, metric);
+        return block && typeof block.winRate === 'number';
+      }
+
+      function findPlayerByKey(key) {
+        var snap = state.snapshot;
+        if (!snap || !snap.match || !key) { return null; }
+        var groups = [snap.match.teams.ally, snap.match.teams.enemy, snap.match.teams.unknown];
+        var g, i, list;
+        for (g = 0; g < groups.length; g += 1) {
+          list = groups[g] || [];
+          for (i = 0; i < list.length; i += 1) {
+            if (list[i].key === key) { return list[i]; }
+          }
+        }
+        return null;
+      }
+
+      function sortPlayers(players, sortKey, metric) {
+        var copy = players.slice(0);
+        if (sortKey === 'default') {
+          copy.sort(function (a, b) { return a.index - b.index; });
+          return copy;
+        }
+        copy.sort(function (a, b) {
+          if (a.bot !== b.bot) { return a.bot ? 1 : -1; }
+          var sa = playerStatBlock(a, metric);
+          var sb = playerStatBlock(b, metric);
+          var va = null;
+          var vb = null;
+          if (a.status === 'ok' && sa) {
+            va = sortKey === 'winRate' ? sa.winRate : (sortKey === 'avgDamage' ? sa.avgDamage : sa.battles);
+          }
+          if (b.status === 'ok' && sb) {
+            vb = sortKey === 'winRate' ? sb.winRate : (sortKey === 'avgDamage' ? sb.avgDamage : sb.battles);
+          }
+          var hasA = typeof va === 'number';
+          var hasB = typeof vb === 'number';
+          if (hasA !== hasB) { return hasA ? -1 : 1; }
+          if (hasA && hasB && va !== vb) { return vb - va; }
+          return a.index - b.index;
+        });
+        return copy;
+      }
+
+      function buildClanSpan(player) {
+        var span = document.createElement('span');
+        if (!player.clanTag) { return null; }
+        span.className = 'clan';
+        if (player.clanColor) { span.style.color = player.clanColor; }
+        span.appendChild(document.createTextNode('[' + player.clanTag + ']'));
+        return span;
+      }
+
+      function renderTopbar() {
+        var theme = activeTheme();
+        document.body.className = theme === 'light' ? 'theme-light' : 'theme-dark';
+        var dot = el('conn-dot');
+        var connText = el('conn-text');
+        removeClass(dot, 'warn');
+        removeClass(dot, 'err');
+        if (state.unauthorized) {
+          addClass(dot, 'err');
+          connText.innerHTML = '';
+          connText.appendChild(document.createTextNode(lbl('unauthorized', 'Link expired — please re-scan QR code')));
+        } else if (state.connState === 'reconnecting') {
+          addClass(dot, 'warn');
+          connText.innerHTML = '';
+          connText.appendChild(document.createTextNode(lbl('reconnecting', 'Reconnecting...')));
+        } else {
+          connText.innerHTML = '';
+          connText.appendChild(document.createTextNode(lbl('connected', 'Connected')));
+        }
+
+        var prog = el('progress-text');
+        prog.innerHTML = '';
+        if (state.snapshot && state.snapshot.match && state.snapshot.match.progressText) {
+          prog.appendChild(document.createTextNode(state.snapshot.match.progressText));
+        }
+
+        var accBtn = el('btn-metric-account');
+        var shipBtn = el('btn-metric-ship');
+        var themeBtn = el('btn-theme');
+        accBtn.innerHTML = '';
+        accBtn.appendChild(document.createTextNode(lbl('metricAccount', 'Account')));
+        shipBtn.innerHTML = '';
+        shipBtn.appendChild(document.createTextNode(lbl('metricShip', 'Ship')));
+        if (state.metric === 'account') {
+          addClass(accBtn, 'active');
+          removeClass(shipBtn, 'active');
+        } else {
+          removeClass(accBtn, 'active');
+          addClass(shipBtn, 'active');
+        }
+        themeBtn.innerHTML = '';
+        themeBtn.appendChild(document.createTextNode(theme === 'dark' ? lbl('themeLight', 'Light') : lbl('themeDark', 'Dark')));
+      }
+
+      function renderLabels() {
+        var sortSel = el('sort-select');
+        sortSel.options[0].text = lbl('sortDefault', 'Default');
+        sortSel.options[1].text = lbl('sortWinRate', 'Win Rate');
+        sortSel.options[2].text = lbl('sortAvgDamage', 'Avg Damage');
+        sortSel.options[3].text = lbl('sortBattles', 'Battles');
+
+        var chartSel = el('chart-mode-select');
+        chartSel.options[0].text = lbl('chartModeLineDesc', 'Line (High to Low)');
+        chartSel.options[1].text = lbl('chartModeLineAsc', 'Line (Low to High)');
+        chartSel.options[2].text = lbl('chartModeBarsClassTier', 'Bars (Class / Tier)');
+        chartSel.options[3].text = lbl('chartModeBarsTierClass', 'Bars (Tier / Class)');
+        chartSel.options[4].text = lbl('chartModeBarsClass', 'Bars (Class)');
+        chartSel.options[5].text = lbl('chartModeBarsTier', 'Bars (Tier)');
+        chartSel.options[6].text = lbl('chartModeKde', 'Win Rate Density (KDE)');
+
+        el('th-battles').innerHTML = '';
+        el('th-battles').appendChild(document.createTextNode(lbl('battles', 'Battles')));
+        el('th-wr').innerHTML = '';
+        el('th-wr').appendChild(document.createTextNode(lbl('winRate', 'Win Rate')));
+        el('th-dmg').innerHTML = '';
+        el('th-dmg').appendChild(document.createTextNode(lbl('damage', 'Avg Damage')));
+        el('td-scope-account').innerHTML = '';
+        el('td-scope-account').appendChild(document.createTextNode(lbl('accountScope', 'Account')));
+        el('td-scope-ship').innerHTML = '';
+        el('td-scope-ship').appendChild(document.createTextNode(lbl('shipScope', 'Ship')));
+        el('detail-close').innerHTML = '';
+        el('detail-close').appendChild(document.createTextNode(lbl('close', 'Close')));
+        el('callout-detail-btn').innerHTML = '';
+        el('callout-detail-btn').appendChild(document.createTextNode(lbl('details', 'Details')));
+      }
+
+      function bindRowClick(btn, key) {
+        btn.onclick = function () {
+          openDetail(key);
+        };
+      }
+
+      function renderRoster(teamKey) {
+        var snap = state.snapshot;
+        var match = snap.match;
+        var theme = activeTheme();
+        var rawPlayers = teamKey === 'enemy' ? match.teams.enemy : match.teams.ally;
+        var players = sortPlayers(rawPlayers || [], state.sortKey, state.metric);
+        var summaryCard = el('team-summary');
+        if (teamKey === 'enemy') { addClass(summaryCard, 'enemy'); } else { removeClass(summaryCard, 'enemy'); }
+
+        var summaryTitle = el('summary-title');
+        summaryTitle.innerHTML = '';
+        summaryTitle.appendChild(document.createTextNode(
+          (teamKey === 'enemy' ? lbl('tabEnemy', 'Enemy') : lbl('tabAlly', 'Ally')) +
+          ' · ' + lbl('teamSummary', 'Team Average')
+        ));
+
+        var sumObj = match.summaries && match.summaries[state.metric] && match.summaries[state.metric][teamKey];
+        var sumEl = el('summary-stats');
+        clearNode(sumEl);
+        if (sumObj && sumObj.sample > 0) {
+          var wrSpan = document.createElement('span');
+          var sumColor = colorFor(sumObj, 'meanWinRate', theme);
+          if (sumColor) { wrSpan.style.color = sumColor; }
+          wrSpan.appendChild(document.createTextNode(sumObj.meanWinRateText));
+          sumEl.appendChild(wrSpan);
+          sumEl.appendChild(document.createTextNode(
+            '  ·  ' + lbl('battles', 'Battles') + ': ' + sumObj.meanBattlesText +
+            '  (' + sumObj.sample + ')'
+          ));
+        } else {
+          sumEl.appendChild(document.createTextNode(snap.networkEnabled ? lbl('noData', '--') : lbl('offline', 'Offline')));
+        }
+
+        el('list-hint').innerHTML = '';
+        el('list-hint').appendChild(document.createTextNode(lbl('tapRowHint', '')));
+
+        var container = el('roster-list');
+        clearNode(container);
+        var i, p, btn, top, nwrap, clanSpan, nameSpan, wrEl, sub, shipEl, metrEl, block, noteSpan, wrTxt, dmgSpan;
+        for (i = 0; i < players.length; i += 1) {
+          p = players[i];
+          btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'prow' + (i % 2 === 1 ? ' alt' : '') + (p.self ? ' self' : '');
+          bindRowClick(btn, p.key);
+
+          top = document.createElement('div');
+          top.className = 'prow-top';
+          nwrap = document.createElement('span');
+          nwrap.className = 'pname-wrap' + (p.bot ? ' pbot' : '');
+          clanSpan = buildClanSpan(p);
+          if (clanSpan) { nwrap.appendChild(clanSpan); }
+          nameSpan = document.createElement('span');
+          nameSpan.appendChild(document.createTextNode(p.name));
+          nwrap.appendChild(nameSpan);
+          top.appendChild(nwrap);
+
+          wrEl = document.createElement('span');
+          wrEl.className = 'pwr';
+          block = playerStatBlock(p, state.metric);
+          if (p.status === 'ok' && block) {
+            wrTxt = block.winRateText || '--';
+            var wCol = colorFor(block, 'winRate', theme);
+            if (wCol) { wrEl.style.color = wCol; }
+            wrEl.appendChild(document.createTextNode(wrTxt));
+          } else {
+            addClass(wrEl, 'pnote');
+            wrEl.appendChild(document.createTextNode(p.statusNote || '--'));
+          }
+          top.appendChild(wrEl);
+          btn.appendChild(top);
+
+          sub = document.createElement('div');
+          sub.className = 'prow-sub';
+          shipEl = document.createElement('span');
+          shipEl.className = 'pship';
+          shipEl.appendChild(document.createTextNode(p.shipName + (p.shipMeta ? ' · ' + p.shipMeta : '')));
+          sub.appendChild(shipEl);
+
+          metrEl = document.createElement('span');
+          metrEl.className = 'pmetrics';
+          if (p.status === 'ok' && block) {
+            metrEl.appendChild(document.createTextNode(block.battlesText + ' ' + lbl('battlesShort', 'B') + ' · '));
+            dmgSpan = document.createElement('span');
+            var dCol = colorFor(block, 'avgDamage', theme);
+            if (dCol) { dmgSpan.style.color = dCol; }
+            dmgSpan.appendChild(document.createTextNode(block.avgDamageText));
+            metrEl.appendChild(dmgSpan);
+          } else {
+            noteSpan = document.createElement('span');
+            noteSpan.className = 'pnote';
+            noteSpan.appendChild(document.createTextNode(p.bot ? 'AI' : ''));
+            metrEl.appendChild(noteSpan);
+          }
+          sub.appendChild(metrEl);
+          btn.appendChild(sub);
+
+          container.appendChild(btn);
+        }
+      }
+
+      /* Chart computations mirroring desktop src/lib/chart.ts */
+      function svgEl(tag, attrs) {
+        var node = document.createElementNS(SVG_NS, tag);
+        var k;
+        if (attrs) {
+          for (k in attrs) {
+            if (Object.prototype.hasOwnProperty.call(attrs, k)) {
+              node.setAttribute(k, String(attrs[k]));
+            }
+          }
+        }
+        return node;
+      }
+
+      function nicePercentDomain(values) {
+        if (!values || values.length === 0) { return [40, 60]; }
+        var min = values[0], max = values[0], i, v;
+        for (i = 1; i < values.length; i += 1) {
+          v = values[i];
+          if (v < min) { min = v; }
+          if (v > max) { max = v; }
+        }
+        var spread = max - min;
+        var step = spread <= 12 ? 2 : (spread <= 30 ? 5 : 10);
+        var pad = Math.max(1.5, spread * 0.08);
+        var low = Math.max(0, Math.floor((min - pad) / step) * step);
+        var high = Math.min(100, Math.ceil((max + pad) / step) * step);
+        if (high <= low) { return [Math.max(0, low - 5), Math.min(100, high + 5)]; }
+        return [low, high];
+      }
+
+      function buildTicks(low, high) {
+        var span = high - low;
+        var step = span <= 12 ? 2 : (span <= 30 ? 5 : (span <= 60 ? 10 : 25));
+        var out = [];
+        var start = Math.ceil(low / step) * step;
+        var t;
+        for (t = start; t <= high + 0.0001; t += step) {
+          out.push(Math.round(t));
+        }
+        return out;
+      }
+
+      function buildLinePoints(players, metric, asc) {
+        var list = [];
+        var i, p, blk;
+        for (i = 0; i < players.length; i += 1) {
+          p = players[i];
+          if (usableStats(p, metric)) {
+            blk = playerStatBlock(p, metric);
+            list.push({ player: p, y: blk.winRate });
+          }
+        }
+        list.sort(function (a, b) {
+          var diff = a.y - b.y;
+          if (diff !== 0) { return asc ? diff : -diff; }
+          return a.player.name < b.player.name ? -1 : (a.player.name > b.player.name ? 1 : 0);
+        });
+        var count = list.length;
+        for (i = 0; i < count; i += 1) {
+          list[i].x = count <= 1 ? 0.5 : i / (count - 1);
+        }
+        return list;
+      }
+
+      function barCategoryKey(p, order) {
+        var ck = p.shipClassKey || 'unknown';
+        var t = p.shipTier || 0;
+        if (order === 'classTier' || order === 'tierClass') { return ck + '|' + t; }
+        if (order === 'class') { return ck; }
+        return 'tier:' + t;
+      }
+
+      function barCategoryLabel(p, order) {
+        var cname = p.shipClass || '';
+        var t = p.shipTier || 0;
+        var num = p.shipTierNumeral;
+        if (order === 'classTier' || order === 'tierClass') {
+          return num ? (cname + ' ' + num) : (cname + ' ' + lbl('tierUnknown', '?'));
+        }
+        if (order === 'class') { return cname; }
+        return p.shipTierLabel || lbl('tierUnknown', '?');
+      }
+
+      function compareBarRows(a, b, order, metric) {
+        var ac = typeof a.shipClassRank === 'number' ? a.shipClassRank : 99;
+        var bc = typeof b.shipClassRank === 'number' ? b.shipClassRank : 99;
+        var at = a.shipTier || 0;
+        var bt = b.shipTier || 0;
+        var ar = playerStatBlock(a, metric).winRate;
+        var br = playerStatBlock(b, metric).winRate;
+        if (order === 'classTier') {
+          if (ac !== bc) { return ac - bc; }
+          if (at !== bt) { return bt - at; }
+          return br - ar;
+        }
+        if (order === 'tierClass') {
+          if (at !== bt) { return bt - at; }
+          if (ac !== bc) { return ac - bc; }
+          return br - ar;
+        }
+        if (order === 'class') {
+          if (ac !== bc) { return ac - bc; }
+          return br - ar;
+        }
+        if (at !== bt) { return bt - at; }
+        return br - ar;
+      }
+
+      function buildBarPlot(players, metric, order) {
+        var usable = [];
+        var i;
+        for (i = 0; i < players.length; i += 1) {
+          if (usableStats(players[i], metric)) { usable.push(players[i]); }
+        }
+        usable.sort(function (a, b) {
+          return compareBarRows(a, b, order, metric);
+        });
+        var points = [];
+        var groups = [];
+        var current = null;
+        for (i = 0; i < usable.length; i += 1) {
+          var p = usable[i];
+          var key = barCategoryKey(p, order);
+          var gl = barCategoryLabel(p, order);
+          if (!current || current.key !== key) {
+            current = { key: key, label: gl, start: i, end: i };
+            groups.push(current);
+          } else {
+            current.end = i;
+          }
+          points.push({
+            player: p,
+            x: i,
+            y: playerStatBlock(p, metric).winRate,
+            groupLabel: gl
+          });
+        }
+        return { points: points, groups: groups, slots: usable.length };
+      }
+
+      function buildKdePlot(allies, enemies, metric) {
+        var aVals = [], eVals = [], allVals = [], i;
+        for (i = 0; i < allies.length; i += 1) {
+          if (usableStats(allies[i], metric)) {
+            var ay = playerStatBlock(allies[i], metric).winRate;
+            aVals.push(ay);
+            allVals.push(ay);
+          }
+        }
+        for (i = 0; i < enemies.length; i += 1) {
+          if (usableStats(enemies[i], metric)) {
+            var ey = playerStatBlock(enemies[i], metric).winRate;
+            eVals.push(ey);
+            allVals.push(ey);
+          }
+        }
+        if (allVals.length === 0) {
+          return { domain: [40, 60], allies: [], enemies: [], maxY: 1 };
+        }
+        var min = allVals[0], max = allVals[0];
+        for (i = 1; i < allVals.length; i += 1) {
+          if (allVals[i] < min) { min = allVals[i]; }
+          if (allVals[i] > max) { max = allVals[i]; }
+        }
+        var bw = 2.5;
+        var low = Math.max(0, Math.floor(min - 6));
+        var high = Math.min(100, Math.ceil(max + 6));
+        var steps = 48;
+        var span = Math.max(1, high - low);
+        var inv = 1 / Math.sqrt(2 * Math.PI);
+
+        function evalSeries(vals) {
+          if (vals.length === 0) { return []; }
+          var out = [], s, j, x, u, sum;
+          for (s = 0; s <= steps; s += 1) {
+            x = low + (span * s) / steps;
+            sum = 0;
+            for (j = 0; j < vals.length; j += 1) {
+              u = (x - vals[j]) / bw;
+              sum += inv * Math.exp(-0.5 * u * u);
+            }
+            out.push({ x: x, y: (sum / (vals.length * bw)) * 100 });
+          }
+          return out;
+        }
+
+        var aCurve = evalSeries(aVals);
+        var eCurve = evalSeries(eVals);
+        var maxY = 0;
+        for (i = 0; i < aCurve.length; i += 1) { if (aCurve[i].y > maxY) { maxY = aCurve[i].y; } }
+        for (i = 0; i < eCurve.length; i += 1) { if (eCurve[i].y > maxY) { maxY = eCurve[i].y; } }
+        return { domain: [low, high], allies: aCurve, enemies: eCurve, maxY: maxY > 0 ? maxY * 1.1 : 1 };
+      }
+
+      function bindChartPick(node, player, value) {
+        node.onclick = function () {
+          state.focusedChartRow = { player: player, value: value };
+          renderChartCallout();
+        };
+      }
+
+      function renderChartCallout() {
+        var box = el('chart-callout');
+        var info = el('callout-info');
+        var btn = el('callout-detail-btn');
+        if (!state.focusedChartRow) {
+          info.innerHTML = '';
+          info.appendChild(document.createTextNode(lbl('tapChartHint', 'Tap a point or bar to inspect')));
+          setVisible(box, state.chartMode !== 'kde');
+          setVisible(btn, false);
+          return;
+        }
+        var item = state.focusedChartRow;
+        var p = item.player;
+        clearNode(info);
+        var clan = buildClanSpan(p);
+        if (clan) { info.appendChild(clan); }
+        info.appendChild(document.createTextNode(p.name + ' · ' + p.shipName + ' · ' + item.value.toFixed(1) + '%'));
+        setVisible(box, true);
+        setVisible(btn, true);
+        btn.onclick = function () {
+          openDetail(p.key);
+        };
+      }
+
+      function renderCompareAndChart() {
+        var snap = state.snapshot;
+        var match = snap.match;
+        var theme = activeTheme();
+        var body = el('compare-body');
+        clearNode(body);
+
+        var acc = match.summaries && match.summaries.account;
+        var ship = match.summaries && match.summaries.ship;
+        function addCompareRow(label, aObj, eObj) {
+          var tr = document.createElement('tr');
+          var td0 = document.createElement('td');
+          td0.appendChild(document.createTextNode(label));
+          var td1 = document.createElement('td');
+          td1.className = 'compare-ally';
+          if (aObj && aObj.sample > 0) {
+            var ac = colorFor(aObj, 'meanWinRate', theme);
+            if (ac) { td1.style.color = ac; }
+            td1.appendChild(document.createTextNode(lbl('allyShort', 'Ally') + ' ' + aObj.meanWinRateText + ' (' + aObj.meanBattlesText + ')'));
+          } else {
+            td1.appendChild(document.createTextNode('--'));
+          }
+          var td2 = document.createElement('td');
+          td2.className = 'compare-enemy';
+          if (eObj && eObj.sample > 0) {
+            var ec = colorFor(eObj, 'meanWinRate', theme);
+            if (ec) { td2.style.color = ec; }
+            td2.appendChild(document.createTextNode(lbl('enemyShort', 'Enemy') + ' ' + eObj.meanWinRateText + ' (' + eObj.meanBattlesText + ')'));
+          } else {
+            td2.appendChild(document.createTextNode('--'));
+          }
+          tr.appendChild(td0);
+          tr.appendChild(td1);
+          tr.appendChild(td2);
+          body.appendChild(tr);
+        }
+        addCompareRow(lbl('accountScope', 'Account'), acc && acc.ally, acc && acc.enemy);
+        addCompareRow(lbl('shipScope', 'Ship'), ship && ship.ally, ship && ship.enemy);
+
+        var allies = match.teams.ally || [];
+        var enemies = match.teams.enemy || [];
+        var anyUsable = false;
+        var i;
+        for (i = 0; i < allies.length; i += 1) { if (usableStats(allies[i], state.metric)) { anyUsable = true; break; } }
+        if (!anyUsable) {
+          for (i = 0; i < enemies.length; i += 1) { if (usableStats(enemies[i], state.metric)) { anyUsable = true; break; } }
+        }
+
+        var emptyEl = el('chart-empty');
+        var svgWrap = el('chart-svg-wrap');
+        clearNode(svgWrap);
+        el('chart-sub').innerHTML = '';
+        if (state.chartMode === 'kde') {
+          el('chart-sub').appendChild(document.createTextNode(lbl('kdeSubtitle', 'Win-rate distribution')));
+        }
+
+        if (!anyUsable) {
+          emptyEl.innerHTML = '';
+          emptyEl.appendChild(document.createTextNode(match.loadingCount > 0 ? lbl('chartLoading', 'Loading...') : lbl('chartEmpty', 'No chart data')));
+          setVisible(emptyEl, true);
+          setVisible(el('chart-callout'), false);
+          return;
+        }
+        setVisible(emptyEl, false);
+
+        var w = svgWrap.clientWidth || 320;
+        if (w < 240) { w = 240; }
+        if (w > 700) { w = 700; }
+        var h = 210;
+        var left = 36, right = 12, top = 16, bottom = 24;
+        var iw = w - left - right;
+        var ih = h - top - bottom;
+        var gridColor = theme === 'light' ? 'rgba(0,0,0,0.14)' : 'rgba(255,255,255,0.12)';
+        var baseColor = theme === 'light' ? 'rgba(0,0,0,0.34)' : 'rgba(255,255,255,0.28)';
+        var labelColor = theme === 'light' ? '#64645e' : '#9b9b96';
+        var ringColor = theme === 'light' ? '#f8f7f3' : '#202427';
+        var allyColor = '#5edabb';
+        var enemyColor = '#f25755';
+
+        var svg = svgEl('svg', { width: w, height: h, viewBox: '0 0 ' + w + ' ' + h });
+
+        function yPos(val, low, high) {
+          var span = high - low;
+          if (span <= 0) { span = 1; }
+          return top + ih * (1 - (val - low) / span);
+        }
+
+        if (state.chartMode === 'kde') {
+          var kde = buildKdePlot(allies, enemies, state.metric);
+          var kLow = kde.domain[0], kHigh = kde.domain[1];
+          var kTicks = buildTicks(kLow, kHigh);
+          for (i = 0; i < kTicks.length; i += 1) {
+            var kx = left + ((kTicks[i] - kLow) / Math.max(1, kHigh - kLow)) * iw;
+            svg.appendChild(svgEl('line', { x1: kx, y1: top, x2: kx, y2: top + ih, stroke: gridColor, 'stroke-width': 1 }));
+            var kt = svgEl('text', { x: kx, y: h - 6, fill: labelColor, 'font-size': 10, 'text-anchor': 'middle' });
+            kt.appendChild(document.createTextNode(kTicks[i] + '%'));
+            svg.appendChild(kt);
+          }
+          if (50 >= kLow && 50 <= kHigh) {
+            var kx50 = left + ((50 - kLow) / Math.max(1, kHigh - kLow)) * iw;
+            svg.appendChild(svgEl('line', { x1: kx50, y1: top, x2: kx50, y2: top + ih, stroke: baseColor, 'stroke-dasharray': '4,3', 'stroke-width': 1 }));
+          }
+          function drawCurve(curve, stroke) {
+            if (!curve || curve.length < 2) { return; }
+            var pts = [], j, px, py;
+            for (j = 0; j < curve.length; j += 1) {
+              px = (left + ((curve[j].x - kLow) / Math.max(1, kHigh - kLow)) * iw).toFixed(1);
+              py = yPos(curve[j].y, 0, kde.maxY).toFixed(1);
+              pts.push(px + ',' + py);
+            }
+            var area = left.toFixed(1) + ',' + (top + ih).toFixed(1) + ' ' + pts.join(' ') + ' ' + (left + iw).toFixed(1) + ',' + (top + ih).toFixed(1);
+            svg.appendChild(svgEl('polygon', { points: area, fill: stroke, 'fill-opacity': '0.16' }));
+            svg.appendChild(svgEl('polyline', { points: pts.join(' '), fill: 'none', stroke: stroke, 'stroke-width': 2 }));
+          }
+          drawCurve(kde.allies, allyColor);
+          drawCurve(kde.enemies, enemyColor);
+        } else if (state.chartMode.indexOf('bars') === 0) {
+          var order = state.chartMode === 'barsTierClass' ? 'tierClass' :
+            (state.chartMode === 'barsClass' ? 'class' :
+            (state.chartMode === 'barsTier' ? 'tier' : 'classTier'));
+          var bAlly = buildBarPlot(allies, state.metric, order);
+          var bEnemy = buildBarPlot(enemies, state.metric, order);
+          var slots = Math.max(1, Math.max(bAlly.slots, bEnemy.slots));
+          var bTicks = [0, 25, 50, 75, 100];
+          for (i = 0; i < bTicks.length; i += 1) {
+            var by = yPos(bTicks[i], 0, 100);
+            svg.appendChild(svgEl('line', {
+              x1: left, y1: by, x2: left + iw, y2: by,
+              stroke: bTicks[i] === 50 ? baseColor : gridColor,
+              'stroke-dasharray': bTicks[i] === 50 ? '4,3' : '',
+              'stroke-width': 1
+            }));
+            var bt = svgEl('text', { x: left - 5, y: by + 3, fill: labelColor, 'font-size': 10, 'text-anchor': 'end' });
+            bt.appendChild(document.createTextNode(bTicks[i] + '%'));
+            svg.appendChild(bt);
+          }
+          var stepW = iw / slots;
+          var barW = Math.max(3, Math.min(10, stepW * 0.34));
+          function drawBars(plot, offset, fill) {
+            var j, pt, bx, byTop, bh, rect, hit;
+            for (j = 0; j < plot.points.length; j += 1) {
+              pt = plot.points[j];
+              bx = left + stepW * (pt.x + 0.5) + offset - barW / 2;
+              byTop = yPos(pt.y, 0, 100);
+              bh = Math.max(1, (top + ih) - byTop);
+              rect = svgEl('rect', { x: bx.toFixed(1), y: byTop.toFixed(1), width: barW.toFixed(1), height: bh.toFixed(1), fill: fill });
+              svg.appendChild(rect);
+              hit = svgEl('rect', { x: (bx - 3).toFixed(1), y: top, width: (barW + 6).toFixed(1), height: ih, fill: 'transparent', style: 'cursor:pointer' });
+              bindChartPick(hit, pt.player, pt.y);
+              svg.appendChild(hit);
+            }
+          }
+          drawBars(bAlly, -barW * 0.55, allyColor);
+          drawBars(bEnemy, barW * 0.55, enemyColor);
+
+          var gList = bAlly.groups.length >= bEnemy.groups.length ? bAlly.groups : bEnemy.groups;
+          var lastLabelX = -100;
+          for (i = 0; i < gList.length; i += 1) {
+            var gx = left + stepW * ((gList[i].start + gList[i].end) / 2 + 0.5);
+            if (gx - lastLabelX >= 34) {
+              var gt = svgEl('text', { x: gx.toFixed(1), y: h - 6, fill: labelColor, 'font-size': 9, 'text-anchor': 'middle' });
+              gt.appendChild(document.createTextNode(gList[i].label));
+              svg.appendChild(gt);
+              lastLabelX = gx;
+            }
+          }
+        } else {
+          var asc = state.chartMode === 'lineAsc';
+          var lAlly = buildLinePoints(allies, state.metric, asc);
+          var lEnemy = buildLinePoints(enemies, state.metric, asc);
+          var allY = [];
+          for (i = 0; i < lAlly.length; i += 1) { allY.push(lAlly[i].y); }
+          for (i = 0; i < lEnemy.length; i += 1) { allY.push(lEnemy[i].y); }
+          var domain = nicePercentDomain(allY);
+          var lTicks = buildTicks(domain[0], domain[1]);
+          for (i = 0; i < lTicks.length; i += 1) {
+            var ly = yPos(lTicks[i], domain[0], domain[1]);
+            svg.appendChild(svgEl('line', {
+              x1: left, y1: ly, x2: left + iw, y2: ly,
+              stroke: lTicks[i] === 50 ? baseColor : gridColor,
+              'stroke-dasharray': lTicks[i] === 50 ? '4,3' : '',
+              'stroke-width': 1
+            }));
+            var lt = svgEl('text', { x: left - 5, y: ly + 3, fill: labelColor, 'font-size': 10, 'text-anchor': 'end' });
+            lt.appendChild(document.createTextNode(lTicks[i] + '%'));
+            svg.appendChild(lt);
+          }
+          function drawSeries(pts, color) {
+            if (pts.length === 0) { return; }
+            var poly = [], j, px, py;
+            for (j = 0; j < pts.length; j += 1) {
+              px = (left + pts[j].x * iw).toFixed(1);
+              py = yPos(pts[j].y, domain[0], domain[1]).toFixed(1);
+              poly.push(px + ',' + py);
+            }
+            if (pts.length >= 2) {
+              svg.appendChild(svgEl('polyline', { points: poly.join(' '), fill: 'none', stroke: color, 'stroke-width': 2 }));
+            }
+            for (j = 0; j < pts.length; j += 1) {
+              px = (left + pts[j].x * iw).toFixed(1);
+              py = yPos(pts[j].y, domain[0], domain[1]).toFixed(1);
+              svg.appendChild(svgEl('circle', { cx: px, cy: py, r: pts[j].player.self ? 4.5 : 3.2, fill: color, stroke: ringColor, 'stroke-width': 1.2 }));
+              var hit = svgEl('circle', { cx: px, cy: py, r: 12, fill: 'transparent', style: 'cursor:pointer' });
+              bindChartPick(hit, pts[j].player, pts[j].y);
+              svg.appendChild(hit);
+            }
+          }
+          drawSeries(lAlly, allyColor);
+          drawSeries(lEnemy, enemyColor);
+        }
+
+        svgWrap.appendChild(svg);
+        renderChartCallout();
+      }
+
+      function renderDetailModal() {
+        var modal = el('detail-modal');
+        if (!state.selectedPlayerKey) {
+          setVisible(modal, false);
+          return;
+        }
+        var p = findPlayerByKey(state.selectedPlayerKey);
+        if (!p) {
+          state.selectedPlayerKey = null;
+          setVisible(modal, false);
+          return;
+        }
+        var theme = activeTheme();
+        var card = el('detail-card');
+        removeClass(card, 'tone-ally');
+        removeClass(card, 'tone-enemy');
+        removeClass(card, 'tone-unknown');
+        addClass(card, p.team === 'enemy' ? 'tone-enemy' : (p.team === 'unknown' ? 'tone-unknown' : 'tone-ally'));
+
+        var dName = el('detail-name');
+        clearNode(dName);
+        var clan = buildClanSpan(p);
+        if (clan) { dName.appendChild(clan); }
+        dName.appendChild(document.createTextNode(p.name));
+
+        var dShip = el('detail-ship');
+        dShip.innerHTML = '';
+        dShip.appendChild(document.createTextNode(p.shipName + (p.shipMeta ? ' · ' + p.shipMeta : '')));
+
+        var dStatus = el('detail-status');
+        var dTable = el('detail-table');
+        var dExtra = el('detail-extra-note');
+        if (p.status !== 'ok') {
+          dStatus.innerHTML = '';
+          dStatus.appendChild(document.createTextNode(p.statusNote || '--'));
+          setVisible(dStatus, true);
+          setVisible(dTable, false);
+          setVisible(dExtra, false);
+        } else {
+          setVisible(dStatus, false);
+          setVisible(dTable, true);
+
+          el('td-acc-battles').innerHTML = '';
+          el('td-acc-battles').appendChild(document.createTextNode(p.account.battlesText));
+          var accWr = el('td-acc-wr');
+          accWr.innerHTML = '';
+          accWr.style.color = colorFor(p.account, 'winRate', theme);
+          accWr.appendChild(document.createTextNode(p.account.winRateText));
+          var accDmg = el('td-acc-dmg');
+          accDmg.innerHTML = '';
+          accDmg.style.color = colorFor(p.account, 'avgDamage', theme);
+          accDmg.appendChild(document.createTextNode(p.account.avgDamageText));
+
+          el('td-ship-battles').innerHTML = '';
+          el('td-ship-battles').appendChild(document.createTextNode(p.ship.battlesText));
+          var shipWr = el('td-ship-wr');
+          shipWr.innerHTML = '';
+          shipWr.style.color = colorFor(p.ship, 'winRate', theme);
+          shipWr.appendChild(document.createTextNode(p.ship.winRateText));
+          var shipDmg = el('td-ship-dmg');
+          shipDmg.innerHTML = '';
+          shipDmg.style.color = colorFor(p.ship, 'avgDamage', theme);
+          shipDmg.appendChild(document.createTextNode(p.ship.avgDamageText));
+
+          var notes = [];
+          if (p.noAccountBattlesNote) { notes.push(p.noAccountBattlesNote); }
+          if (p.noShipNote) { notes.push(p.noShipNote); }
+          if (p.noShipBattlesNote) { notes.push(p.noShipBattlesNote); }
+          if (notes.length > 0) {
+            dExtra.innerHTML = '';
+            dExtra.appendChild(document.createTextNode(notes.join(' · ')));
+            setVisible(dExtra, true);
+          } else {
+            setVisible(dExtra, false);
+          }
+        }
+
+        var dLinks = el('detail-links');
+        clearNode(dLinks);
+        if (p.profileLinks && p.profileLinks.length > 0) {
+          var li, plink, anchor, href;
+          for (li = 0; li < p.profileLinks.length; li += 1) {
+            plink = p.profileLinks[li];
+            href = plink.path + (queryToken ? '&t=' + encodeURIComponent(queryToken) : '');
+            anchor = document.createElement('a');
+            anchor.className = 'profile-link';
+            anchor.href = href;
+            anchor.target = '_blank';
+            anchor.rel = 'noopener noreferrer';
+            anchor.appendChild(document.createTextNode(plink.label));
+            dLinks.appendChild(anchor);
+          }
+          setVisible(dLinks, true);
+        } else if (p.noProfileNote) {
+          var noteEl = document.createElement('span');
+          noteEl.className = 'pnote';
+          noteEl.appendChild(document.createTextNode(p.noProfileNote));
+          dLinks.appendChild(noteEl);
+          setVisible(dLinks, true);
+        } else {
+          setVisible(dLinks, false);
+        }
+
+        setVisible(modal, true);
+      }
+
+      function openDetail(key) {
+        state.selectedPlayerKey = key;
+        renderDetailModal();
+      }
+
+      function render() {
+        renderTopbar();
+        renderLabels();
+
+        var authErr = el('auth-error');
+        if (state.unauthorized) {
+          authErr.innerHTML = '';
+          authErr.appendChild(document.createTextNode(lbl('unauthorized', 'This link is invalid or expired. Please scan the desktop QR code again.')));
+          setVisible(authErr, true);
+        } else {
+          setVisible(authErr, false);
+        }
+
+        var snap = state.snapshot;
+        var idleView = el('idle-view');
+        var matchView = el('match-view');
+        if (!snap || !snap.match) {
+          setVisible(matchView, false);
+          setVisible(idleView, true);
+          el('idle-title').innerHTML = '';
+          el('idle-title').appendChild(document.createTextNode(lbl('waitingTitle', 'Waiting for match...')));
+          el('idle-desc').innerHTML = '';
+          el('idle-desc').appendChild(document.createTextNode(lbl('waitingDesc', 'Keep this page open on your phone. Match data appears automatically when battle starts.')));
+          el('idle-meta').innerHTML = '';
+          if (snap) {
+            el('idle-meta').appendChild(document.createTextNode(
+              (snap.clientLabel || '') + (snap.regionLabel ? ' · ' + snap.regionLabel : '') +
+              (snap.monitorState ? ' · ' + snap.monitorState : '')
+            ));
+          }
+          renderDetailModal();
+          return;
+        }
+
+        setVisible(idleView, false);
+        setVisible(matchView, true);
+        var match = snap.match;
+
+        el('map-title').innerHTML = '';
+        el('map-title').appendChild(document.createTextNode(match.mapName || ''));
+        var badge = el('source-badge');
+        if (snap.source === 'manual') {
+          badge.innerHTML = '';
+          badge.appendChild(document.createTextNode(lbl('manualBadge', 'Replay')));
+          setVisible(badge, true);
+        } else {
+          setVisible(badge, false);
+        }
+
+        var metaParts = [];
+        if (match.modeName) { metaParts.push(match.modeName); }
+        if (match.dateTime) { metaParts.push(match.dateTime); }
+        if (match.playerCountText) { metaParts.push(match.playerCountText); }
+        if (snap.regionLabel) { metaParts.push(snap.regionLabel); }
+        el('match-meta').innerHTML = '';
+        el('match-meta').appendChild(document.createTextNode(metaParts.join(' · ')));
+
+        var offBanner = el('offline-banner');
+        if (!snap.networkEnabled) {
+          offBanner.innerHTML = '';
+          offBanner.appendChild(document.createTextNode(lbl('offline', 'Network statistics disabled on desktop.')));
+          setVisible(offBanner, true);
+        } else {
+          setVisible(offBanner, false);
+        }
+
+        var allyCount = (match.teams.ally || []).length;
+        var enemyCount = (match.teams.enemy || []).length;
+        var tAlly = el('tab-ally');
+        var tEnemy = el('tab-enemy');
+        var tChart = el('tab-chart');
+        tAlly.innerHTML = '';
+        tAlly.appendChild(document.createTextNode(lbl('tabAlly', 'Ally') + ' (' + allyCount + ')'));
+        tEnemy.innerHTML = '';
+        tEnemy.appendChild(document.createTextNode(lbl('tabEnemy', 'Enemy') + ' (' + enemyCount + ')'));
+        tChart.innerHTML = '';
+        tChart.appendChild(document.createTextNode(lbl('tabChart', 'Chart')));
+
+        removeClass(tAlly, 'active');
+        removeClass(tEnemy, 'active');
+        removeClass(tChart, 'active');
+        if (state.tab === 'enemy') {
+          addClass(tEnemy, 'active');
+          setVisible(el('panel-list'), true);
+          setVisible(el('panel-chart'), false);
+          renderRoster('enemy');
+        } else if (state.tab === 'chart') {
+          addClass(tChart, 'active');
+          setVisible(el('panel-list'), false);
+          setVisible(el('panel-chart'), true);
+          renderCompareAndChart();
+        } else {
+          addClass(tAlly, 'active');
+          setVisible(el('panel-list'), true);
+          setVisible(el('panel-chart'), false);
+          renderRoster('ally');
+        }
+
+        var unk = match.teams.unknown || [];
+        var unkBox = el('unknown-section');
+        if (unk.length > 0) {
+          el('unknown-title').innerHTML = '';
+          el('unknown-title').appendChild(document.createTextNode(lbl('unknownTeam', 'Unknown') + ' (' + unk.length + ')'));
+          var unkList = el('unknown-list');
+          clearNode(unkList);
+          var ui, up, ub;
+          for (ui = 0; ui < unk.length; ui += 1) {
+            up = unk[ui];
+            ub = document.createElement('button');
+            ub.type = 'button';
+            ub.className = 'prow';
+            bindRowClick(ub, up.key);
+            ub.appendChild(document.createTextNode(up.name + ' · ' + up.shipName));
+            unkList.appendChild(ub);
+          }
+          setVisible(unkBox, true);
+        } else {
+          setVisible(unkBox, false);
+        }
+
+        renderDetailModal();
+      }
+
+      function schedulePoll(delayMs) {
+        if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+        if (state.unauthorized) { return; }
+        pollTimer = setTimeout(pollOnce, delayMs);
+      }
+
+      function pollOnce() {
+        if (state.unauthorized) { return; }
+        if (activeXhr) {
+          try { activeXhr.abort(); } catch (e) {}
+          activeXhr = null;
+        }
+        var url = '/api/state?since=' + encodeURIComponent(String(state.rev)) + '&wait=20';
+        if (queryToken) {
+          url += '&t=' + encodeURIComponent(queryToken);
+        }
+        var xhr = new XMLHttpRequest();
+        activeXhr = xhr;
+        xhr.open('GET', url, true);
+        xhr.timeout = 28000;
+        xhr.onreadystatechange = function () {
+          if (xhr.readyState !== 4 || activeXhr !== xhr) { return; }
+          activeXhr = null;
+          if (xhr.status === 200) {
+            state.connState = 'connected';
+            state.backoffMs = 1500;
+            try {
+              var payload = JSON.parse(xhr.responseText);
+              if (payload && typeof payload.rev === 'number') {
+                state.rev = payload.rev;
+              }
+              if (payload && payload.snapshot) {
+                state.snapshot = payload.snapshot;
+              }
+              render();
+            } catch (err) {}
+            schedulePoll(50);
+          } else if (xhr.status === 401) {
+            state.unauthorized = true;
+            state.connState = 'unauthorized';
+            render();
+          } else {
+            state.connState = 'reconnecting';
+            renderTopbar();
+            schedulePoll(state.backoffMs);
+            state.backoffMs = Math.min(5000, state.backoffMs + 1500);
+          }
+        };
+        xhr.ontimeout = function () {
+          if (activeXhr !== xhr) { return; }
+          activeXhr = null;
+          schedulePoll(50);
+        };
+        xhr.onerror = function () {
+          if (activeXhr !== xhr) { return; }
+          activeXhr = null;
+          state.connState = 'reconnecting';
+          renderTopbar();
+          schedulePoll(state.backoffMs);
+          state.backoffMs = Math.min(5000, state.backoffMs + 1500);
+        };
+        xhr.send(null);
+      }
+
+      function wireEvents() {
+        el('btn-metric-account').onclick = function () {
+          state.metric = 'account';
+          state.focusedChartRow = null;
+          render();
+        };
+        el('btn-metric-ship').onclick = function () {
+          state.metric = 'ship';
+          state.focusedChartRow = null;
+          render();
+        };
+        el('btn-theme').onclick = function () {
+          state.themeOverride = activeTheme() === 'dark' ? 'light' : 'dark';
+          render();
+        };
+        el('tab-ally').onclick = function () {
+          state.tab = 'ally';
+          render();
+        };
+        el('tab-enemy').onclick = function () {
+          state.tab = 'enemy';
+          render();
+        };
+        el('tab-chart').onclick = function () {
+          state.tab = 'chart';
+          render();
+        };
+        el('sort-select').onchange = function () {
+          state.sortKey = this.value || 'default';
+          render();
+        };
+        el('chart-mode-select').onchange = function () {
+          state.chartMode = this.value || 'lineDesc';
+          state.focusedChartRow = null;
+          render();
+        };
+        el('detail-close').onclick = function () {
+          state.selectedPlayerKey = null;
+          renderDetailModal();
+        };
+        el('detail-modal').onclick = function (event) {
+          var target = event ? event.target : (window.event && window.event.srcElement);
+          if (target === el('detail-modal')) {
+            state.selectedPlayerKey = null;
+            renderDetailModal();
+          }
+        };
+        window.onresize = function () {
+          if (state.tab === 'chart' && state.snapshot && state.snapshot.match) {
+            renderCompareAndChart();
+          }
+        };
+        window.onfocus = function () {
+          if (!state.unauthorized && !activeXhr) {
+            pollOnce();
+          }
+        };
+        if (document.addEventListener) {
+          document.addEventListener('visibilitychange', function () {
+            if (!document.hidden && !state.unauthorized && !activeXhr) {
+              pollOnce();
+            }
+          }, false);
+        }
+      }
+
+      wireEvents();
+      render();
+      pollOnce();
+    })();
+  </script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 # Privacy Policy / 隐私政策 — Tomato Radar (番茄雷达)
 
-**Effective Date / 生效日期:** 2026-12-15  
+**Effective Date / 生效日期:** 2026-12-24  
 **Publisher / 发布者:** OpenKorabli  
 **Project Repository / 项目仓库:** https://github.com/OpenKorabli/TomatoRadar-Next
 
@@ -34,6 +34,8 @@ Tomato Radar connects to external services only for the features listed below, e
    - **Direct-download version:** Checks `https://ok-meta.vulpestela.dev/openkorabli/tomatoradar/latest.json` for signed release updates (toggleable in **About**).
 5. **External Links (User-initiated):**  
    Opening a player's profile (official game portals, WoWs Numbers, ProShips, CryShips) or feedback channels (GitHub Issues, Discord, QQ) launches your system's default web browser.
+6. **LAN Sharing (Optional, off by default):**  
+   When explicitly enabled in **LAN Sharing** or **Settings**, Tomato Radar starts a read-only web server on your local network so your phone or tablet browser can display the active match roster and statistics via QR code or local URL. Access requires a random local access token generated on your device, and all data stays strictly inside your local area network without passing through any external server.
 
 ### 4. Third-Party Services
 
@@ -80,6 +82,8 @@ OpenKorabli **不提供**用户账号体系，**不收集**遥测数据，**不�
    - **官网直装版本：** 会检查 `https://ok-meta.vulpestela.dev/openkorabli/tomatoradar/latest.json` 获取带签名的版本更新（可在 **关于** 中关闭）。
 5. **外部链接（由用户主动点击）：**  
    在玩家菜单中查看官网档案 / 第三方战绩站（WoWs Numbers、ProShips、CryShips），或在“关于”页面点击问题反馈（GitHub Issues、Discord、QQ 群）时，将调用系统默认浏览器打开对应链接。
+6. **局域网共享（可选，默认关闭）：**  
+   当您在 **局域网共享** 或 **设置** 中手动开启后，番茄雷达会在本机局域网启动只读网页服务，方便手机或平板浏览器通过扫描二维码或访问局域网链接实时查看当前对局。访问需要校验本机生成的随机令牌，所有对局数据仅在您的局域网内传输，不会经过任何外部中转服务器。
 
 ### 4. 第三方服务说明
 

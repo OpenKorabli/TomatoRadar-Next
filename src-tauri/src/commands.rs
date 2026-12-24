@@ -21,6 +21,7 @@ use crate::game_text_store::{
     self, GameTextErrorCode, GameTextOverview, ImportFileResult, ManagedFileInfo, ManagedSource,
     SourceOrder,
 };
+use crate::lan_share::LanShareStatus;
 use crate::monitor::{self, LiveMatch};
 use crate::preferences::{self, Language, Preferences};
 use crate::profile_links::{self, ProfileSite};
@@ -292,6 +293,41 @@ pub fn quit_app(app: AppHandle) {
 #[tauri::command(rename_all = "camelCase")]
 pub fn sync_tray(state: State<'_, AppState>, locale: String, monitoring_active: bool) {
     state.tray.sync(&locale, monitoring_active);
+}
+
+/// Returns current LAN companion server status and available local IPv4 interfaces.
+#[tauri::command(rename_all = "camelCase")]
+pub fn lan_share_status(state: State<'_, AppState>) -> LanShareStatus {
+    state.lan_share.status()
+}
+
+/// Enables, disables or reconfigures the read-only LAN companion server.
+#[tauri::command(rename_all = "camelCase")]
+pub fn lan_share_configure(
+    state: State<'_, AppState>,
+    enabled: bool,
+    port: u16,
+    token: Option<String>,
+) -> Result<LanShareStatus, String> {
+    state.lan_share.configure(enabled, port, token)
+}
+
+/// Rotates the active LAN companion access token immediately.
+#[tauri::command(rename_all = "camelCase")]
+pub fn lan_share_rotate_token(state: State<'_, AppState>) -> Result<LanShareStatus, String> {
+    state.lan_share.rotate_token()
+}
+
+/// Publishes the latest serialized match snapshot to LAN companion viewers.
+#[tauri::command(rename_all = "camelCase")]
+pub fn lan_share_update_snapshot(
+    state: State<'_, AppState>,
+    snapshot_json: String,
+) -> Result<(), String> {
+    serde_json::from_str::<serde_json::Value>(&snapshot_json)
+        .map_err(|error| format!("invalid snapshot json: {error}"))?;
+    state.lan_share.update_snapshot(snapshot_json);
+    Ok(())
 }
 
 /// Opens one fixed feedback destination in the default browser.

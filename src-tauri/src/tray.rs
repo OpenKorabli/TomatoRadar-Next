@@ -328,6 +328,7 @@ pub fn reveal_main(app: &AppHandle) {
 pub fn request_exit(app: &AppHandle) {
     if let Some(state) = app.try_state::<AppState>() {
         state.exiting.store(true, Ordering::SeqCst);
+        state.lan_share.stop();
     }
     app.exit(0);
 }

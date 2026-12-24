@@ -10,6 +10,10 @@
     hideMainWindow,
     inspectGameDirectory,
     installUpdate,
+    lanShareConfigure,
+    lanShareRotateToken,
+    lanShareStatus as fetchLanShareStatus,
+    lanShareUpdateSnapshot,
     loadPreferences,
     normalizeNetworkPreference,
     openReplay,
@@ -26,6 +30,7 @@
     type Client,
     type CloseBehavior,
     type GameTextResponse,
+    type LanShareStatus,
     type Language,
     type Preferences,
     type Region,
@@ -70,6 +75,7 @@
   import { catalogInfo, loadShips, refreshCatalog } from './lib/ships';
   import {
     DEFAULT_ACCOUNT_STABLE,
+    DEFAULT_LAN_SHARE_PORT,
     DEFAULT_SHIP_STABLE,
     DEFAULT_STATS_RETRY_COUNT,
     normalizeAutoCheckPreference,
@@ -77,6 +83,9 @@
     normalizeCloseBehaviorPreference,
     normalizeGameTextAutoUpdatePreference,
     normalizeGameTextPromptDismissedPreference,
+    normalizeLanShareEnabled,
+    normalizeLanSharePort,
+    normalizeLanShareToken,
     normalizePreferGameShipNamesPreference,
     normalizeRegionSelectedPreference,
     normalizeStableBattles,
@@ -102,6 +111,7 @@
     type ClosePromptPayload,
   } from './lib/desktop';
   import { openAboutLink, openFeedback } from './lib/feedback';
+  import { buildLanSnapshot } from './lib/lan-share';
   import {
     INITIAL_UPDATE_VIEW,
     canCheckUpdate,
@@ -117,6 +127,7 @@
   import ProgressBar from './lib/components/ProgressBar.svelte';
   import Icon from './lib/components/Icon.svelte';
   import LiveTile from './lib/components/LiveTile.svelte';
+  import LanShareFlyout from './lib/components/LanShareFlyout.svelte';
   import MatchView from './lib/components/MatchView.svelte';
   import OptInDialog from './lib/components/OptInDialog.svelte';
   import RegionDialog from './lib/components/RegionDialog.svelte';
@@ -161,7 +172,13 @@
   let pendingOpen = $state<{ roster: Roster } | null>(null);
   let regionReturnFocus: HTMLElement | null = null;
   let settingsOpen = $state(false);
+  let lanShareOpen = $state(false);
   let aboutOpen = $state(false);
+  let lanShareStatus = $state<LanShareStatus | null>(null);
+  let lanShareBusy = $state(false);
+  let lanShareError = $state('');
+  let lanShareReturnFocus: HTMLElement | null = null;
+  let lanShareSnapshotTimer: number | undefined;
   let optInOpen = $state(false);
   let gameTextManagerOpen = $state(false);
   let gameTextPromptOpen = $state(false);
@@ -1620,6 +1637,172 @@
     void persist();
   }
 
+  function pushLanSnapshotNow() {
+    if (!ready || !lanShareStatus?.running) {
+      return;
+    }
+    const useManual = view === 'manual' && manualRoster !== null;
+    const activeRoster = useManual ? manualRoster : liveRoster;
+    const activeSource = useManual ? 'manual' : liveRoster ? 'live' : 'idle';
+    const activeLookups = useManual ? manualLookups : liveLookups;
+    const activeCatalog = useManual ? manualCatalog : liveCatalog;
+    const activeGameText = useManual ? manualGameText : liveGameText;
+    const activeClient = activeRoster ? activeRoster.client : monitorClient;
+    const activeRegion = useManual
+      ? manualEffectiveRegion
+      : liveRoster
+        ? (liveEffectiveRegion ??
+          effectiveRegionFor(liveRoster.client, liveFallbackRegion, liveRegion))
+        : displayRegion;
+    const tracked = activeRoster
+      ? activeRoster.players.filter((player) => !isBotPlayer(player)).length
+      : 0;
+    const loading = Object.values(activeLookups).filter(
+      (lookup) => lookup.state === 'loading',
+    ).length;
+    const done = Object.values(activeLookups).filter(
+      (lookup) => lookup.state === 'done',
+    ).length;
+
+    const snapshot = buildLanSnapshot({
+      source: activeSource,
+      locale,
+      gameLocale,
+      theme: preferences.theme,
+      networkEnabled: preferences.networkEnabled,
+      monitorState,
+      client: activeClient,
+      region: activeRegion,
+      roster: activeRoster,
+      lookups: activeLookups,
+      catalog: activeCatalog,
+      gameText: activeGameText,
+      loadingCount: loading,
+      doneCount: done,
+      totalTracked: tracked,
+      accountStableBattles: preferences.accountStableBattles,
+      shipStableBattles: preferences.shipStableBattles,
+      fadeByBattles: preferences.fadeByBattles,
+    });
+    void lanShareUpdateSnapshot(JSON.stringify(snapshot)).catch(() => {
+      // Companion snapshot sync is best-effort and never blocks the desktop UI.
+    });
+  }
+
+  function scheduleLanSnapshotPush() {
+    if (!ready || !lanShareStatus?.running) {
+      return;
+    }
+    if (lanShareSnapshotTimer !== undefined) {
+      return;
+    }
+    lanShareSnapshotTimer = window.setTimeout(() => {
+      lanShareSnapshotTimer = undefined;
+      pushLanSnapshotNow();
+    }, 150);
+  }
+
+  async function syncLanShare(
+    enabled: boolean,
+    port: number,
+    token: string | null,
+  ) {
+    if (lanShareBusy) {
+      return;
+    }
+    const normalizedPort = normalizeLanSharePort(port, DEFAULT_LAN_SHARE_PORT);
+    const normalizedToken = normalizeLanShareToken(token);
+    lanShareBusy = true;
+    lanShareError = '';
+    try {
+      const next = await lanShareConfigure(
+        enabled,
+        normalizedPort,
+        normalizedToken,
+      );
+      lanShareStatus = next;
+      const nextToken = normalizeLanShareToken(next.token) ?? normalizedToken;
+      const changed =
+        preferences.lanShareEnabled !== enabled ||
+        preferences.lanSharePort !== normalizedPort ||
+        preferences.lanShareToken !== nextToken;
+      preferences.lanShareEnabled = enabled;
+      preferences.lanSharePort = normalizedPort;
+      preferences.lanShareToken = nextToken;
+      if (next.error) {
+        lanShareError = next.error;
+      }
+      if (changed) {
+        void persist();
+      }
+      if (next.running) {
+        pushLanSnapshotNow();
+      }
+    } catch (error) {
+      lanShareError = errorMessage(error);
+    } finally {
+      lanShareBusy = false;
+    }
+  }
+
+  function toggleLanShare() {
+    void syncLanShare(
+      !preferences.lanShareEnabled,
+      preferences.lanSharePort,
+      preferences.lanShareToken,
+    );
+  }
+
+  function setLanSharePort(port: number) {
+    const normalized = normalizeLanSharePort(port, DEFAULT_LAN_SHARE_PORT);
+    if (normalized === preferences.lanSharePort && !lanShareStatus?.error) {
+      return;
+    }
+    void syncLanShare(
+      preferences.lanShareEnabled,
+      normalized,
+      preferences.lanShareToken,
+    );
+  }
+
+  async function rotateLanShareToken() {
+    if (lanShareBusy) {
+      return;
+    }
+    lanShareBusy = true;
+    lanShareError = '';
+    try {
+      const next = await lanShareRotateToken();
+      lanShareStatus = next;
+      const nextToken = normalizeLanShareToken(next.token);
+      if (nextToken && nextToken !== preferences.lanShareToken) {
+        preferences.lanShareToken = nextToken;
+        void persist();
+      }
+    } catch (error) {
+      lanShareError = errorMessage(error);
+    } finally {
+      lanShareBusy = false;
+    }
+  }
+
+  function openLanShare() {
+    lanShareReturnFocus = rememberFocus();
+    lanShareOpen = true;
+    void fetchLanShareStatus()
+      .then((next) => {
+        lanShareStatus = next;
+      })
+      .catch(() => {});
+  }
+
+  async function closeLanShare() {
+    lanShareOpen = false;
+    const target = lanShareReturnFocus;
+    lanShareReturnFocus = null;
+    await restoreFocus(target);
+  }
+
   async function loadCatalogSummary(client: Client) {
     const request = catalogRequest[client] ?? 0;
     try {
@@ -1749,6 +1932,10 @@
           networkErrorState = null;
           optInOpen = false;
         }
+        return;
+      }
+      if (lanShareOpen) {
+        void closeLanShare();
         return;
       }
       if (aboutOpen) {
@@ -1912,6 +2099,12 @@
             loaded.statsRetryCount,
             DEFAULT_PREFERENCES.statsRetryCount,
           ),
+          lanShareEnabled: normalizeLanShareEnabled(loaded.lanShareEnabled),
+          lanSharePort: normalizeLanSharePort(
+            loaded.lanSharePort,
+            DEFAULT_PREFERENCES.lanSharePort,
+          ),
+          lanShareToken: normalizeLanShareToken(loaded.lanShareToken),
         };
       } catch (error) {
         setError(error, 'loadSettings');
@@ -1924,8 +2117,26 @@
           gameTextAutoUpdate: false,
           regionSelected: false,
           closeBehavior: 'ask',
+          lanShareEnabled: false,
         };
       }
+      void fetchLanShareStatus()
+        .then(async (status) => {
+          lanShareStatus = status;
+          const serverToken = normalizeLanShareToken(status.token);
+          if (
+            preferences.lanShareEnabled &&
+            !preferences.lanShareToken &&
+            serverToken
+          ) {
+            preferences.lanShareToken = serverToken;
+            void savePreferences($state.snapshot(preferences)).catch(() => {});
+          }
+          if (status.running) {
+            pushLanSnapshotNow();
+          }
+        })
+        .catch(() => {});
       if (storeManaged === false && !autoUpdateCheckStarted && preferences.autoCheckUpdates) {
         autoUpdateCheckStarted = true;
         void checkForUpdates();
@@ -1948,6 +2159,57 @@
         void runGameTextAutoUpdate();
       }
     })();
+  });
+
+  $effect(() => {
+    if (!ready || !lanShareOpen) {
+      return;
+    }
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const next = await fetchLanShareStatus();
+        if (!cancelled) {
+          lanShareStatus = next;
+        }
+      } catch {
+        // Ignore transient status refresh errors while the flyout is visible.
+      }
+    };
+    const timer = window.setInterval(() => {
+      void poll();
+    }, 3000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  });
+
+  $effect(() => {
+    if (!ready || !lanShareStatus?.running) {
+      return;
+    }
+    void view;
+    void liveRoster;
+    void liveLookups;
+    void liveCatalog;
+    void liveGameText;
+    void liveEffectiveRegion;
+    void manualRoster;
+    void manualLookups;
+    void manualCatalog;
+    void manualGameText;
+    void manualEffectiveRegion;
+    void locale;
+    void gameLocale;
+    void preferences.theme;
+    void preferences.networkEnabled;
+    void preferences.accountStableBattles;
+    void preferences.shipStableBattles;
+    void preferences.fadeByBattles;
+    void monitorState;
+    void displayRegion;
+    scheduleLanSnapshotPush();
   });
 
   $effect(() => {
@@ -1983,6 +2245,10 @@
     window.addEventListener('keydown', keyboard, true);
     window.addEventListener('pointerdown', pointer, true);
     return () => {
+      if (lanShareSnapshotTimer !== undefined) {
+        window.clearTimeout(lanShareSnapshotTimer);
+        lanShareSnapshotTimer = undefined;
+      }
       window.removeEventListener('keydown', keyboard, true);
       window.removeEventListener('pointerdown', pointer, true);
       pointer();
@@ -2050,6 +2316,7 @@
         error={errorText}
         {openBusy}
         {canCloseMatch}
+        lanShareActive={lanShareStatus?.running === true}
         onSort={handleSort}
         onMetric={(next) => {
           metric = next;
@@ -2068,6 +2335,7 @@
         onToggleMonitor={monitorCommand}
         onRetry={retryFailed}
         onSettings={() => openSettings()}
+        onOpenLanShare={openLanShare}
         onRequestNetwork={requestNetwork}
         onDismissError={() => setError('')}
         onProfileError={(error) => setError(error, 'profileOpen')}
@@ -2087,6 +2355,20 @@
                   : t(locale, 'home.offline')}
               </span>
             </div>
+            <button
+              class="home-lan-btn metro-button metro-compact"
+              class:metro-primary={lanShareStatus?.running === true}
+              type="button"
+              onclick={openLanShare}
+              data-testid="home-lan-share"
+            >
+              <Icon name="qrcode" size={14} />
+              <span>
+                {lanShareStatus?.running
+                  ? t(locale, 'lanShare.homeButtonActive')
+                  : t(locale, 'lanShare.homeButton')}
+              </span>
+            </button>
             {#if updateView.phase === 'available' && updateView.version}
               <button
                 class="update-notice metro-button metro-compact"
@@ -2322,6 +2604,8 @@
     onRequestNetwork={requestNetwork}
     onDisableNetwork={disableNetwork}
     onStatsRetryCount={setStatsRetryCount}
+    onToggleLanShare={toggleLanShare}
+    onOpenLanShare={openLanShare}
     onToggleCatalogUpdates={toggleCatalogUpdates}
     onUpdateCatalog={(client) => void updateCatalog(client)}
     onToggleFade={toggleFadeByBattles}
@@ -2387,6 +2671,26 @@
     onOpenFeedback={openFeedback}
     onOpenAboutLink={openAboutLink}
     onClose={closeAbout}
+  />
+{/if}
+
+{#if lanShareOpen}
+  <LanShareFlyout
+    {locale}
+    {preferences}
+    status={lanShareStatus}
+    busy={lanShareBusy}
+    error={lanShareError}
+    onClose={closeLanShare}
+    onToggleEnabled={toggleLanShare}
+    onPortChange={setLanSharePort}
+    onRotateToken={() => void rotateLanShareToken()}
+    onRetry={() =>
+      void syncLanShare(
+        true,
+        preferences.lanSharePort,
+        preferences.lanShareToken,
+      )}
   />
 {/if}
 

@@ -150,6 +150,31 @@ export interface Preferences {
   closeBehavior: CloseBehavior;
   /** Number of automatic retries after a player statistics lookup fails. */
   statsRetryCount: number;
+  /** Whether the read-only LAN companion server is enabled. */
+  lanShareEnabled: boolean;
+  /** Preferred TCP port for the LAN companion server (`1024..=65535`). */
+  lanSharePort: number;
+  /** Persistent access token required on LAN companion requests. */
+  lanShareToken: string | null;
+}
+
+export interface LanAddress {
+  ip: string;
+  name: string;
+  isVirtual: boolean;
+  isPrimary: boolean;
+}
+
+export interface LanShareStatus {
+  running: boolean;
+  enabled: boolean;
+  preferredPort: number;
+  boundPort: number | null;
+  token: string | null;
+  addresses: LanAddress[];
+  activeClients: number;
+  lastAccessMs: number | null;
+  error: string | null;
 }
 
 export const DEFAULT_PREFERENCES: Preferences = {
@@ -174,6 +199,9 @@ export const DEFAULT_PREFERENCES: Preferences = {
   gameTextPromptDismissed: false,
   closeBehavior: 'ask',
   statsRetryCount: 2,
+  lanShareEnabled: false,
+  lanSharePort: 18642,
+  lanShareToken: null,
 };
 
 /** One roster ship sent to the game text lookup. */
@@ -609,6 +637,30 @@ export function refreshCatalog(
 
 export function storeManagedUpdates(): Promise<boolean> {
   return invoke<boolean>('store_managed_updates');
+}
+
+export function lanShareStatus(): Promise<LanShareStatus> {
+  return invoke<LanShareStatus>('lan_share_status');
+}
+
+export function lanShareConfigure(
+  enabled: boolean,
+  port: number,
+  token: string | null,
+): Promise<LanShareStatus> {
+  return invoke<LanShareStatus>('lan_share_configure', {
+    enabled,
+    port,
+    token,
+  });
+}
+
+export function lanShareRotateToken(): Promise<LanShareStatus> {
+  return invoke<LanShareStatus>('lan_share_rotate_token');
+}
+
+export function lanShareUpdateSnapshot(snapshotJson: string): Promise<void> {
+  return invoke<void>('lan_share_update_snapshot', { snapshotJson });
 }
 
 /** Checks the fixed native update channel without downloading anything. */

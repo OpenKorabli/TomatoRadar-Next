@@ -1,6 +1,6 @@
 [package]
 name = "tomato-radar"
-version = "26.0.1"
+version = "26.0.2"
 description = "番茄雷达 Tomato Radar desktop application"
 edition = "2021"
 publish = false
@@ -26,7 +26,7 @@ semver = { version = "1", optional = true }
 sha2 = "0.11"
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-dialog = "2"
-tokio = { version = "1", features = ["sync", "time", "rt"] }
+tokio = { version = "1", features = ["sync", "time", "rt", "net", "io-util"] }
 tomato-replay = { path = "../crates/replay" }
 tomato-stats = { path = "../crates/stats" }
 tomato-game-l10n = { path = "../crates/game-l10n" }
@@ -42,7 +42,7 @@ tauri-plugin-single-instance = "2"
 [target.'cfg(windows)'.dependencies]
 update_reqwest = { package = "reqwest", version = "0.13", optional = true, default-features = false }
 tauri-plugin-updater = { version = "2", optional = true, default-features = false, features = ["native-tls"] }
-windows = { version = "0.62.2", features = ["Win32_Globalization", "Win32_Graphics_Dwm", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62.2", features = ["Win32_Globalization", "Win32_Graphics_Dwm", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [features]
 default = ["custom-protocol", "direct-updater"]

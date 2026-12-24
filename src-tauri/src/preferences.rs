@@ -220,6 +220,24 @@ pub struct Preferences {
         deserialize_with = "deserialize_stats_retry_count"
     )]
     pub stats_retry_count: u32,
+    /// Whether the read-only LAN companion server is enabled.
+    ///
+    /// Defaults to `false` so users opt in manually. Missing or damaged values
+    /// stay `false` without discarding other preferences.
+    #[serde(
+        default = "default_lan_share_enabled",
+        deserialize_with = "deserialize_lan_share_enabled"
+    )]
+    pub lan_share_enabled: bool,
+    /// Preferred TCP port for the LAN companion server (`1024..=65535`).
+    #[serde(
+        default = "default_lan_share_port",
+        deserialize_with = "deserialize_lan_share_port"
+    )]
+    pub lan_share_port: u16,
+    /// Persistent access token appended to shared LAN companion links.
+    #[serde(default, deserialize_with = "deserialize_lan_share_token")]
+    pub lan_share_token: Option<String>,
 }
 
 impl Default for Preferences {
@@ -246,6 +264,9 @@ impl Default for Preferences {
             game_text_prompt_dismissed: default_game_text_prompt_dismissed(),
             close_behavior: default_close_behavior(),
             stats_retry_count: default_stats_retry_count(),
+            lan_share_enabled: default_lan_share_enabled(),
+            lan_share_port: default_lan_share_port(),
+            lan_share_token: None,
         }
     }
 }
@@ -305,6 +326,64 @@ where
         Some(number) if number <= u64::from(STATS_RETRY_MAX) => number as u32,
         _ => default_stats_retry_count(),
     })
+}
+
+pub const LAN_SHARE_PORT_MIN: u16 = 1024;
+pub const LAN_SHARE_PORT_DEFAULT: u16 = 18642;
+
+fn default_lan_share_enabled() -> bool {
+    false
+}
+
+fn default_lan_share_port() -> u16 {
+    LAN_SHARE_PORT_DEFAULT
+}
+
+fn normalize_lan_share_port(value: u16) -> u16 {
+    if value >= LAN_SHARE_PORT_MIN {
+        value
+    } else {
+        LAN_SHARE_PORT_DEFAULT
+    }
+}
+
+pub fn normalize_lan_share_token(token: Option<&str>) -> Option<String> {
+    let trimmed = token?.trim();
+    if (6..=32).contains(&trimmed.len()) && trimmed.bytes().all(|byte| byte.is_ascii_alphanumeric())
+    {
+        Some(trimmed.to_owned())
+    } else {
+        None
+    }
+}
+
+fn deserialize_lan_share_enabled<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value.as_bool().unwrap_or(false))
+}
+
+fn deserialize_lan_share_port<'de, D>(deserializer: D) -> Result<u16, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(match value.as_u64() {
+        Some(port) if (u64::from(LAN_SHARE_PORT_MIN)..=u64::from(u16::MAX)).contains(&port) => {
+            port as u16
+        }
+        _ => LAN_SHARE_PORT_DEFAULT,
+    })
+}
+
+fn deserialize_lan_share_token<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(normalize_lan_share_token(value.as_str()))
 }
 
 /// Reads a stored close behavior without letting one bad value reset the
@@ -543,6 +622,8 @@ pub fn load(config_dir: &Path) -> Preferences {
         Err(_) => offline_defaults(),
     };
     preferences.region = normalize_wg_region(preferences.region);
+    preferences.lan_share_port = normalize_lan_share_port(preferences.lan_share_port);
+    preferences.lan_share_token = normalize_lan_share_token(preferences.lan_share_token.as_deref());
     crate::directories::normalize_saved(
         &mut preferences.saved_game_roots,
         preferences.game_root.as_deref(),
@@ -572,6 +653,8 @@ pub fn save(config_dir: &Path, preferences: &Preferences) -> Result<(), String> 
     normalized.ship_stable_battles =
         normalize_stable(normalized.ship_stable_battles, default_ship_stable());
     normalized.stats_retry_count = normalize_stats_retry_count(normalized.stats_retry_count);
+    normalized.lan_share_port = normalize_lan_share_port(normalized.lan_share_port);
+    normalized.lan_share_token = normalize_lan_share_token(normalized.lan_share_token.as_deref());
     fs::create_dir_all(config_dir).map_err(|error| format!("无法创建配置目录：{error}"))?;
     let bytes = serde_json::to_vec_pretty(&normalized)
         .map_err(|error| format!("无法序列化设置：{error}"))?;
@@ -622,6 +705,9 @@ mod tests {
             game_text_prompt_dismissed: true,
             close_behavior: CloseBehavior::Tray,
             stats_retry_count: 4,
+            lan_share_enabled: true,
+            lan_share_port: 28642,
+            lan_share_token: Some("ABCD1234".to_owned()),
         };
         save(&directory, &preferences).expect("save preferences");
         assert_eq!(load(&directory), preferences);
@@ -1433,6 +1519,52 @@ mod tests {
         };
         save(&directory, &over_limit).expect("save normalized retry count");
         assert_eq!(load(&directory).stats_retry_count, 2);
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn lan_share_preferences_default_off_round_trip_and_recover_safely() {
+        let defaults = Preferences::default();
+        assert!(!defaults.lan_share_enabled);
+        assert_eq!(defaults.lan_share_port, LAN_SHARE_PORT_DEFAULT);
+        assert_eq!(defaults.lan_share_token, None);
+
+        let directory = temp_dir("lan-share-round-trip");
+        let preferences = Preferences {
+            lan_share_enabled: true,
+            lan_share_port: 24567,
+            lan_share_token: Some("TOKEN789".to_owned()),
+            ..Preferences::default()
+        };
+        save(&directory, &preferences).expect("save lan share preferences");
+        let raw = fs::read_to_string(directory.join(FILE_NAME)).expect("read preferences");
+        assert!(raw.contains("\"lanShareEnabled\": true"), "{raw}");
+        assert!(raw.contains("\"lanSharePort\": 24567"), "{raw}");
+        assert!(raw.contains("\"lanShareToken\": \"TOKEN789\""), "{raw}");
+        assert_eq!(load(&directory), preferences);
+
+        for damaged in [
+            "{\"client\":\"lesta\",\"lanShareEnabled\":\"yes\",\"lanSharePort\":80,\"lanShareToken\":\"bad token\"}",
+            "{\"client\":\"lesta\",\"lanShareEnabled\":1,\"lanSharePort\":99999,\"lanShareToken\":\"123\"}",
+            "{\"client\":\"lesta\",\"lanShareEnabled\":null,\"lanSharePort\":\"abc\",\"lanShareToken\":42}",
+        ] {
+            fs::write(directory.join(FILE_NAME), damaged).expect("write damaged lan share fields");
+            let loaded = load(&directory);
+            assert!(!loaded.lan_share_enabled, "{damaged}");
+            assert_eq!(loaded.lan_share_port, LAN_SHARE_PORT_DEFAULT, "{damaged}");
+            assert_eq!(loaded.lan_share_token, None, "{damaged}");
+            assert_eq!(loaded.client, Client::Lesta, "{damaged}");
+        }
+
+        let normalized = Preferences {
+            lan_share_port: 80,
+            lan_share_token: Some("  short ".to_owned()),
+            ..Preferences::default()
+        };
+        save(&directory, &normalized).expect("save normalized lan share preferences");
+        let loaded = load(&directory);
+        assert_eq!(loaded.lan_share_port, LAN_SHARE_PORT_DEFAULT);
+        assert_eq!(loaded.lan_share_token, None);
         let _ = fs::remove_dir_all(&directory);
     }
 }

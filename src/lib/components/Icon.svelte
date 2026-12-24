@@ -1,12 +1,14 @@
 <script lang="ts">
   import {
     mdiArrowRightBoldCircleOutline,
+    mdiCellphoneLink,
     mdiChartBoxOutline,
     mdiChartLine,
     mdiChevronLeft,
     mdiChevronRight,
     mdiClose,
     mdiCheck,
+    mdiContentCopy,
     mdiMinus,
     mdiPlus,
     mdiCog,
@@ -16,6 +18,7 @@
     mdiPause,
     mdiPlay,
     mdiPlayBoxOutline,
+    mdiQrcode,
     mdiRadar,
     mdiRefresh,
   } from '@mdi/js';
@@ -38,7 +41,10 @@
     | 'plus'
     | 'close'
     | 'pause'
-    | 'play';
+    | 'play'
+    | 'qrcode'
+    | 'copy'
+    | 'devices';
 
   const PATHS: Record<IconName, string> = {
     open: mdiPlayBoxOutline,
@@ -59,6 +65,9 @@
     close: mdiClose,
     pause: mdiPause,
     play: mdiPlay,
+    qrcode: mdiQrcode,
+    copy: mdiContentCopy,
+    devices: mdiCellphoneLink,
   };
 
   let { name, size = 32 }: { name: IconName; size?: number } = $props();

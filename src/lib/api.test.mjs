@@ -91,6 +91,9 @@ test('preferences default to automatic live region detection', () => {
   assert.equal(api.DEFAULT_PREFERENCES.preferGameShipNames, true);
   assert.equal(api.DEFAULT_PREFERENCES.closeBehavior, 'ask');
   assert.equal(api.DEFAULT_PREFERENCES.statsRetryCount, 2);
+  assert.equal(api.DEFAULT_PREFERENCES.lanShareEnabled, false);
+  assert.equal(api.DEFAULT_PREFERENCES.lanSharePort, 18642);
+  assert.equal(api.DEFAULT_PREFERENCES.lanShareToken, null);
 });
 
 test('stats retry count preference validates integer bounds from 0 to 10', () => {
@@ -111,6 +114,49 @@ test('stats retry count preference validates integer bounds from 0 to 10', () =>
   assert.equal(preferences.isValidStatsRetryCount(-1), false);
   assert.equal(preferences.isValidStatsRetryCount(11), false);
   assert.equal(preferences.isValidStatsRetryCount(2.5), false);
+});
+
+test('lan share preferences validate enabled, port range, and token format', () => {
+  assert.equal(preferences.LAN_SHARE_PORT_MIN, 1024);
+  assert.equal(preferences.LAN_SHARE_PORT_MAX, 65535);
+  assert.equal(preferences.DEFAULT_LAN_SHARE_PORT, 18642);
+  assert.equal(preferences.normalizeLanShareEnabled(undefined), false);
+  assert.equal(preferences.normalizeLanShareEnabled('true'), false);
+  assert.equal(preferences.normalizeLanShareEnabled(true), true);
+  assert.equal(preferences.normalizeLanSharePort(undefined), 18642);
+  assert.equal(preferences.normalizeLanSharePort(80), 18642);
+  assert.equal(preferences.normalizeLanSharePort(65536), 18642);
+  assert.equal(preferences.normalizeLanSharePort(1024), 1024);
+  assert.equal(preferences.normalizeLanSharePort(65535), 65535);
+  assert.equal(preferences.normalizeLanSharePort('28642'), 28642);
+  assert.equal(preferences.isValidLanSharePort(18642), true);
+  assert.equal(preferences.isValidLanSharePort(80), false);
+  assert.equal(preferences.isValidLanSharePort(18642.5), false);
+  assert.equal(preferences.normalizeLanShareToken('  ABCD1234  '), 'ABCD1234');
+  assert.equal(preferences.normalizeLanShareToken('short'), null);
+  assert.equal(preferences.normalizeLanShareToken('bad token!'), null);
+  assert.equal(preferences.normalizeLanShareToken(123456), null);
+});
+
+test('lan share commands send expected IPC payloads', async () => {
+  globalThis.__ipcCalls = [];
+  globalThis.__ipcResponses = {};
+  await api.lanShareStatus();
+  await api.lanShareConfigure(true, 18642, 'ABCD1234');
+  await api.lanShareRotateToken();
+  await api.lanShareUpdateSnapshot('{"rev":1}');
+  assert.deepEqual(globalThis.__ipcCalls, [
+    { command: 'lan_share_status', args: {} },
+    {
+      command: 'lan_share_configure',
+      args: { enabled: true, port: 18642, token: 'ABCD1234' },
+    },
+    { command: 'lan_share_rotate_token', args: {} },
+    {
+      command: 'lan_share_update_snapshot',
+      args: { snapshotJson: '{"rev":1}' },
+    },
+  ]);
 });
 
 test('stats retryability only skips permanent input/config errors', () => {

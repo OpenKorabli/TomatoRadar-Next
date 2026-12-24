@@ -149,3 +149,50 @@ export function isValidStatsRetryCount(value: unknown): value is number {
     value <= STATS_RETRY_MAX
   );
 }
+
+export const LAN_SHARE_PORT_MIN = 1024;
+export const LAN_SHARE_PORT_MAX = 65535;
+export const DEFAULT_LAN_SHARE_PORT = 18642;
+
+/** Normalizes the persisted LAN share flag; missing or damaged stays off. */
+export function normalizeLanShareEnabled(value: unknown): boolean {
+  return value === true;
+}
+
+/** Returns a TCP port in `1024..=65535`, or `fallback` for anything else. */
+export function normalizeLanSharePort(
+  value: unknown,
+  fallback = DEFAULT_LAN_SHARE_PORT,
+): number {
+  if (typeof value === 'number' && Number.isInteger(value)) {
+    return value >= LAN_SHARE_PORT_MIN && value <= LAN_SHARE_PORT_MAX
+      ? value
+      : fallback;
+  }
+  if (typeof value === 'string' && /^\d{4,5}$/.test(value.trim())) {
+    const parsed = Number.parseInt(value.trim(), 10);
+    return parsed >= LAN_SHARE_PORT_MIN && parsed <= LAN_SHARE_PORT_MAX
+      ? parsed
+      : fallback;
+  }
+  return fallback;
+}
+
+/** Whether a candidate can be persisted as a LAN share TCP port. */
+export function isValidLanSharePort(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= LAN_SHARE_PORT_MIN &&
+    value <= LAN_SHARE_PORT_MAX
+  );
+}
+
+/** Normalizes the persisted LAN share access token (`6..=32` ASCII alphanumeric). */
+export function normalizeLanShareToken(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const trimmed = value.trim();
+  return /^[A-Za-z0-9]{6,32}$/.test(trimmed) ? trimmed : null;
+}

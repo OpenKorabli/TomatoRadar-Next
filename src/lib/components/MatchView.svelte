@@ -65,6 +65,7 @@
     error,
     openBusy,
     canCloseMatch,
+    lanShareActive,
     onSort,
     onMetric,
     onChartMode,
@@ -75,6 +76,7 @@
     onToggleMonitor,
     onRetry,
     onSettings,
+    onOpenLanShare,
     onRequestNetwork,
     onDismissError,
     onProfileError,
@@ -99,6 +101,7 @@
     error: string;
     openBusy: boolean;
     canCloseMatch: boolean;
+    lanShareActive: boolean;
     onSort: (key: SortKey) => void;
     onMetric: (metric: MetricSet) => void;
     onChartMode: (mode: ChartMode) => void;
@@ -109,6 +112,7 @@
     onToggleMonitor: () => void;
     onRetry: () => void;
     onSettings: () => void;
+    onOpenLanShare: () => void;
     onRequestNetwork: () => void;
     onDismissError: () => void;
     onProfileError: (error: unknown) => void;
@@ -724,6 +728,17 @@
     <button class="app-cmd" type="button" onclick={onSettings} data-testid="cmd-settings">
       <span class="cmd-circle"><Icon name="settings" size={18} /></span>
       <span class="cmd-label">{t(locale, 'match.settings')}</span>
+    </button>
+    <button
+      class="app-cmd"
+      class:active={lanShareActive}
+      type="button"
+      onclick={onOpenLanShare}
+      title={t(locale, 'lanShare.matchCmdTitle')}
+      data-testid="cmd-lan-share"
+    >
+      <span class="cmd-circle"><Icon name="qrcode" size={18} /></span>
+      <span class="cmd-label">{t(locale, 'lanShare.matchCmd')}</span>
     </button>
     {#if failedCount > 0}
       <button

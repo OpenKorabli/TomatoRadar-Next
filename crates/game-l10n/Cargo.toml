@@ -1,6 +1,6 @@
 [package]
 name = "tomato-game-l10n"
-version = "26.0.1"
+version = "26.0.2"
 description = "Offline game text lookup for TomatoRadar"
 edition = "2021"
 publish = false

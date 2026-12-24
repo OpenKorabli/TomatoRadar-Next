@@ -57,6 +57,8 @@
     onRequestNetwork,
     onDisableNetwork,
     onStatsRetryCount,
+    onToggleLanShare,
+    onOpenLanShare,
     onToggleCatalogUpdates,
     onUpdateCatalog,
     onToggleFade,
@@ -90,6 +92,8 @@
     onRequestNetwork: () => void;
     onDisableNetwork: () => void;
     onStatsRetryCount: (value: number) => void;
+    onToggleLanShare: () => void;
+    onOpenLanShare: () => void;
     onToggleCatalogUpdates: () => void;
     onUpdateCatalog: (client: Client) => void;
     onToggleFade: () => void;
@@ -513,6 +517,31 @@
             >{t(locale, 'settings.statsRetryRange')}</p
           >
         {/if}
+      </section>
+
+      <section class="group" data-testid="lan-share-section">
+        <h3 class="metro-group-title">{t(locale, 'lanShare.settingsGroup')}</h3>
+        <div class="line-setting">
+          <span class="line-copy">
+            {t(locale, 'lanShare.enableLabel')}
+            <small>{t(locale, 'lanShare.enableHelp')}</small>
+          </span>
+          <Switch
+            checked={preferences.lanShareEnabled}
+            onToggle={onToggleLanShare}
+            label={t(locale, 'lanShare.enableLabel')}
+          />
+        </div>
+        <div class="row-actions">
+          <button
+            type="button"
+            class="metro-button metro-compact"
+            onclick={onOpenLanShare}
+            data-testid="settings-open-lan-share"
+          >
+            {t(locale, 'lanShare.settingsOpenButton')}
+          </button>
+        </div>
       </section>
 
       <section class="group" data-testid="region-section">
